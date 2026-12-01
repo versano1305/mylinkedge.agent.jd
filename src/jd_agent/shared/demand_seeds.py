@@ -8,12 +8,12 @@ from typing import Any
 
 
 def demand_weight(skill: Any) -> float:
-    """Read a positive seed weight. ``importance`` wins; else ``requirement_level``."""
+    """Read a positive seed weight. ``importance`` wins; else ``weight``."""
 
     raw = _skill_record(skill)
     value = raw.get("importance")
     if value is None:
-        value = raw.get("requirement_level", 1.0)
+        value = raw.get("weight", 1.0)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 1.0
     number = float(value)

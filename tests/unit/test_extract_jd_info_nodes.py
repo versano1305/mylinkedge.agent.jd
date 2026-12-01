@@ -276,6 +276,105 @@ def test_collect_section_skill_results_times_out() -> None:
         collect_section_skill_results(state, {})
 
 
+def test_initialize_missing_skill_fields_sets_importance_from_matching_sentence() -> None:
+    result = initialize_missing_skill_fields(
+        {
+            "jd_sections": {
+                "sections": [
+                    {
+                        "section_type": "requirements",
+                        "sentences": [
+                            {"text": "Kubernetes preferred.", "importance": 0.85},
+                        ],
+                    }
+                ]
+            },
+            "section_skill_results": [
+                {
+                    "section_key": "requirements",
+                    "skills": [
+                        {
+                            "id": "skill-b",
+                            "name": "Kubernetes",
+                            "evidence_sentence": "Kubernetes preferred.",
+                        },
+                    ],
+                }
+            ],
+        },
+        {},
+    )
+    skill = result["section_skill_results"].value[0]["skills"][0]
+    assert skill["importance"] == 0.85
+
+
+def test_initialize_missing_skill_fields_ignores_sentence_in_other_section() -> None:
+    result = initialize_missing_skill_fields(
+        {
+            "jd_sections": {
+                "sections": [
+                    {
+                        "section_type": "description",
+                        "sentences": [
+                            {"text": "Kubernetes preferred.", "importance": 0.2},
+                        ],
+                    }
+                ]
+            },
+            "section_skill_results": [
+                {
+                    "section_key": "requirements",
+                    "skills": [
+                        {
+                            "name": "Kubernetes",
+                            "evidence_sentence": "Kubernetes preferred.",
+                        },
+                    ],
+                }
+            ],
+        },
+        {},
+    )
+    skill = result["section_skill_results"].value[0]["skills"][0]
+    assert skill["importance"] == 1.0
+
+
+def test_initialize_missing_skill_fields_reads_canonical_from_jd_when_no_jd_sections() -> (
+    None
+):
+    jd = JobDescription(
+        id="jd-1",
+        sections={
+            "canonical": {
+                "sections": [
+                    {
+                        "section_type": "requirements",
+                        "sentences": [
+                            {"text": "Python required.", "importance": 0.55},
+                        ],
+                    }
+                ]
+            }
+        },
+    )
+    result = initialize_missing_skill_fields(
+        {
+            "jd": jd,
+            "section_skill_results": [
+                {
+                    "section_key": "requirements",
+                    "skills": [
+                        {"name": "Python", "evidence_sentence": "Python required."},
+                    ],
+                }
+            ],
+        },
+        {},
+    )
+    skill = result["section_skill_results"].value[0]["skills"][0]
+    assert skill["importance"] == 0.55
+
+
 def test_initialize_missing_skill_fields_applies_p1_fallbacks() -> None:
     result = initialize_missing_skill_fields(
         {
@@ -363,19 +462,19 @@ def test_save_jd_skills_merges_and_persists() -> None:
             "from_id": "jd-1",
             "relationship": "REQUIRES_SKILL",
             "to_id": "skill-python",
-            "properties": {"name": "Python", "requirement_level": 1.0},
+            "properties": {"name": "Python", "weight": 1.0},
         },
         {
             "from_id": "jd-1",
             "relationship": "REQUIRES_SKILL",
             "to_id": "skill-sql",
-            "properties": {"name": "SQL", "requirement_level": 1.0},
+            "properties": {"name": "SQL", "weight": 1.0},
         },
     ]
     assert publish_mock.call_args.kwargs["context"]["skills"] == [
-        {"id": "skill-python", "name": "Python", "requirement_level": 1.0},
-        {"id": None, "name": "Go", "requirement_level": 1.0},
-        {"id": "skill-sql", "name": "SQL", "requirement_level": 1.0},
+        {"id": "skill-python", "name": "Python", "weight": 1.0},
+        {"id": None, "name": "Go", "weight": 1.0},
+        {"id": "skill-sql", "name": "SQL", "weight": 1.0},
     ]
     assert result == {
         "section_tasks": [],
@@ -471,7 +570,7 @@ def test_map_reduce_subgraph_fans_out_and_merges() -> None:
             "to_id": "skill-a",
             "properties": {
                 "name": "Python",
-                "requirement_level": 1.0,
+                "weight": 1.0,
                 "surface_form": "Python",
                 "evidence_sentence": "",
                 "importance": 1.0,

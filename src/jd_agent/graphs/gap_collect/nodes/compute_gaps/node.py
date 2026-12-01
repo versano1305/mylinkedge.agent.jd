@@ -17,6 +17,7 @@ from mylinkedge_agent_tools.langgraph_streaming.annotations import thinking
 
 from jd_agent.graphs.gap_collect.state import GapCollectState
 from jd_agent.integrations.skills_graph import get_skills_graph
+from jd_agent.shared.demand_seeds import demand_seeds
 from jd_agent.shared.fit_baseline import (
     DegreeMatchedSampler,
     chance_corrected_fit,
@@ -104,7 +105,8 @@ def compute_gaps_node(
 
     scc_warn(edges)
 
-    d_seed = {sid: DEFAULT_WEIGHT for sid in jd_ids}
+    # Listed skills seed demand at their JD weight; zero-weight skills drop out.
+    d_seed = demand_seeds(resolved)
     d_star = demand_closure(d_seed, edges, is_domain)
 
     s_seed = {sid: 1.0 for sid in evidence_in_graph}
@@ -113,7 +115,8 @@ def compute_gaps_node(
     fanout = supply_fanout(edges, is_domain)
     s_star = supply_closure_noisy_or(s_seed, edges, is_domain, fanout=fanout)
 
-    weights = {sid: DEFAULT_WEIGHT for sid in jd_ids}
+    # Closure-only skills (prerequisites and tools) are not on the JD: weight 1.0.
+    weights = {row["id"]: float(row["weight"]) for row in resolved}
     for sid in d_star:
         weights.setdefault(sid, DEFAULT_WEIGHT)
 
@@ -153,9 +156,6 @@ def compute_gaps_node(
                 "skill_type": stype,
                 "zone": zone,
                 "latent_kind": kind,
-                "requirement_level": _requirement_level(
-                    jd_meta_by_id.get(sid, {}).get("requirement_level", 1.0)
-                ),
                 "listed_on_jd": sid in listed_ids,
                 "weight": round(float(weights.get(sid, DEFAULT_WEIGHT)), 4),
                 "d_star": round(float(d_star.get(sid, 0.0)), 4),
@@ -254,8 +254,8 @@ def compute_gaps_node(
     return {"gaps": gaps_doc, "interview_candidates": candidates}
 
 
-def _requirement_level(value: Any) -> float:
-    """Read a priority in ``[0, 1]``. Missing or invalid values weigh ``1.0``."""
+def _weight(value: Any) -> float:
+    """Read a weight in ``[0, 1]``. Missing or invalid values weigh ``1.0``."""
 
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return 1.0
@@ -293,7 +293,7 @@ def _resolve_jd_skills(
                 "id": rid,
                 "name": skill_meta[rid].get("name") or name,
                 "skillType": skill_meta[rid].get("skillType") or "unknown",
-                "requirement_level": _requirement_level(raw.get("requirement_level")),
+                "weight": _weight(raw.get("weight")),
             }
         )
     return resolved, unresolved

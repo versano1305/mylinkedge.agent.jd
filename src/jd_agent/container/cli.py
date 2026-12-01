@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
-
-from dotenv import load_dotenv
 
 from jd_agent.container.registry import ContainerKind, create_runner
-
-_REPO_ROOT = Path(__file__).resolve().parents[3]
+from jd_agent.shared.env import load_repo_env
 
 
 def main(argv: list[str] | None = None) -> None:
     """Load env and run the selected container until it stops."""
 
-    load_dotenv(_REPO_ROOT / ".env")
+    load_repo_env()
     parser = argparse.ArgumentParser(prog="jd-agent-container")
     parser.add_argument(
         "--container",

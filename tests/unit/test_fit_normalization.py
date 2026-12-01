@@ -59,14 +59,16 @@ def test_hub_passes_less_supply_to_each_target() -> None:
     hub = [("H", f"T{i}", "REQUIRES") for i in range(sc.SUPPLY_FANOUT_REF * 10)]
     s_small = sc.supply_closure_noisy_or({"H": 1.0}, small, _is_domain)
     s_hub = sc.supply_closure_noisy_or({"H": 1.0}, hub, _is_domain)
-    assert s_small["T0"] == pytest.approx(sc.ALPHA[("REQUIRES", "fwd")])
+    # REQUIRES supply_forward = 0.90 (from taxonomy / DEFAULT_PROPAGATION fixture).
+    assert s_small["T0"] == pytest.approx(0.90)
     assert s_hub["T0"] < s_small["T0"]
 
 
 def test_top_k_caps_parallel_paths() -> None:
     edges = [(f"S{i}", "T", "ENABLES") for i in range(10)]
     seeds = {f"S{i}": 1.0 for i in range(10)}
-    alpha = sc.ALPHA[("ENABLES", "fwd")]
+    # ENABLES supply_forward = 0.70 (from taxonomy / DEFAULT_PROPAGATION fixture).
+    alpha = 0.70
     capped = sc.supply_closure_noisy_or(seeds, edges, _is_domain)
     uncapped = sc.supply_closure_noisy_or(seeds, edges, _is_domain, top_k=None)
     assert capped["T"] == pytest.approx(1 - (1 - alpha) ** sc.SUPPLY_TOP_K)

@@ -5,9 +5,12 @@ from __future__ import annotations
 import importlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
+from mylinkedge_agent_tools.taxonomy.models import EdgePropagation
+from jd_agent.shared.env import load_repo_env
 from mylinkedge_agent_tools.postgres import (
     JobDescription,
     PostgresDb,
@@ -15,6 +18,8 @@ from mylinkedge_agent_tools.postgres import (
     UserResumeBuilderWithJobDescription,
     set_postgres_db,
 )
+
+load_repo_env()
 
 SESSION_ID = "00000000-0000-0000-0000-000000000001"
 USER_ID = "00000000-0000-0000-0000-0000000000aa"
@@ -94,6 +99,31 @@ def fake_urb() -> Iterator[FakeUserResumeBuilders]:
     )
     yield repo
     set_postgres_db(None)
+
+
+_DEFAULT_PROPAGATION: dict[str, EdgePropagation] = {
+    "REQUIRES": EdgePropagation(supply_forward=0.90, supply_backward=0.00, demand=0.85),
+    "USES":     EdgePropagation(supply_forward=0.80, supply_backward=0.05, demand=0.85),
+    "ENABLES":  EdgePropagation(supply_forward=0.70, supply_backward=0.25, demand=None),
+    "PART_OF":  EdgePropagation(supply_forward=0.10, supply_backward=0.10, demand=None),
+}
+
+
+@pytest.fixture(autouse=True)
+def _patch_skill_propagation(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace taxonomy-backed ``get_skill_propagation`` with an in-memory map.
+
+    Skipped for tests under ``tests/graphs/`` (integration tests that use a live
+    taxonomy graph) and for tests explicitly marked ``integration``.
+    """
+    test_path = Path(request.fspath)
+    graphs_dir = Path(__file__).parent / "graphs"
+    if graphs_dir in test_path.parents or request.node.get_closest_marker("integration"):
+        return
+    monkeypatch.setattr(
+        "jd_agent.shared.skill_closures.get_skill_propagation",
+        lambda: _DEFAULT_PROPAGATION,
+    )
 
 
 @pytest.fixture

@@ -10,9 +10,10 @@ import os
 from functools import lru_cache
 from typing import Any
 
-from dotenv import load_dotenv
 from langgraph.checkpoint.mongodb import MongoDBSaver
 from pymongo import MongoClient
+
+from jd_agent.shared.env import load_repo_env
 
 DEFAULT_CHECKPOINT_COLLECTION = "checkpoints"
 DEFAULT_CHECKPOINT_WRITES_COLLECTION = "checkpoint_writes"
@@ -30,7 +31,7 @@ def _get_env(name: str, *fallback_names: str) -> str | None:
 @lru_cache(maxsize=1)
 def get_mongo_client() -> MongoClient[Any]:
     """Return a cached MongoDB client from environment variables."""
-    load_dotenv()
+    load_repo_env()
     mongo_uri = _get_env("MONGODB_URI", "MONGO_URI")
     if not mongo_uri:
         raise ValueError("Missing MONGODB_URI/MONGO_URI environment variable.")
@@ -39,7 +40,7 @@ def get_mongo_client() -> MongoClient[Any]:
 
 def _get_mongo_db_name() -> str:
     """Return the configured MongoDB database name."""
-    load_dotenv()
+    load_repo_env()
     db_name = _get_env("MONGODB_DB", "MONGO_DB_NAME")
     if not db_name:
         raise ValueError("Missing MONGODB_DB/MONGO_DB_NAME environment variable.")
@@ -53,7 +54,7 @@ def get_mongo_checkpointer() -> MongoDBSaver:
     ``MONGODB_CHECKPOINT_DB``, ``MONGODB_CHECKPOINT_COLLECTION``,
     ``MONGODB_CHECKPOINT_WRITES_COLLECTION``.
     """
-    load_dotenv()
+    load_repo_env()
     db_name = _get_env("MONGODB_CHECKPOINT_DB") or _get_mongo_db_name()
     checkpoint_collection = (
         _get_env("MONGODB_CHECKPOINT_COLLECTION") or DEFAULT_CHECKPOINT_COLLECTION

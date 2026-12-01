@@ -224,13 +224,79 @@ def _is_missing(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _section_sentences_source(state: JdExtractState) -> list[dict[str, Any]] | None:
+    """Canonical section list from ``jd_sections`` or ``jd.sections``."""
+    jd_sections = state.get("jd_sections")
+    if isinstance(jd_sections, dict):
+        raw = jd_sections.get("sections")
+        if isinstance(raw, list):
+            return [entry for entry in raw if isinstance(entry, dict)]
+    jd = state.get("jd")
+    if jd is not None:
+        sections = getattr(jd, "sections", None) or {}
+        if isinstance(sections, dict):
+            canonical = sections.get("canonical")
+            if isinstance(canonical, dict):
+                raw = canonical.get("sections")
+                if isinstance(raw, list):
+                    return [entry for entry in raw if isinstance(entry, dict)]
+    return None
+
+
+def _sentence_importance_index(
+    state: JdExtractState,
+) -> dict[str, dict[str, float]]:
+    """Map ``section_type`` → sentence ``text`` → ``importance``."""
+    entries = _section_sentences_source(state)
+    if not entries:
+        return {}
+    index: dict[str, dict[str, float]] = {}
+    for entry in entries:
+        section_type = str(entry.get("section_type") or "").strip()
+        if not section_type:
+            continue
+        raw_sentences = entry.get("sentences")
+        if not isinstance(raw_sentences, list):
+            continue
+        by_text: dict[str, float] = {}
+        for item in raw_sentences:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            importance = item.get("importance")
+            if not isinstance(importance, (int, float)):
+                continue
+            by_text[text] = float(importance)
+        if by_text:
+            index[section_type] = by_text
+    return index
+
+
+def _importance_from_section_sentence(
+    index: dict[str, dict[str, float]],
+    section_key: str,
+    evidence_sentence: str,
+) -> float | None:
+    """Look up importance for an evidence sentence within one section."""
+    evidence = evidence_sentence.strip()
+    if not evidence:
+        return None
+    by_text = index.get(section_key)
+    if not by_text:
+        return None
+    return by_text.get(evidence)
+
+
 @thinking("Enriching extracted skills…")
 def initialize_missing_skill_fields(
     state: JdExtractState,
     config: RunnableConfig,
 ) -> dict[str, Any]:
-    """Apply temporary P-1 fallback enrichment before persisting JD skills."""
+    """Apply P-1 fallback enrichment; missing importance comes from section sentences."""
     _ = config
+    importance_index = _sentence_importance_index(state)
     enriched_results: list[dict[str, Any]] = []
     for raw in state.get("section_skill_results") or []:
         result = (
@@ -251,7 +317,13 @@ def initialize_missing_skill_fields(
             if _is_missing(payload.get("evidence_sentence")):
                 payload["evidence_sentence"] = ""
             if _is_missing(payload.get("importance")):
-                payload["importance"] = 1.0
+                evidence = str(payload.get("evidence_sentence") or "")
+                matched = _importance_from_section_sentence(
+                    importance_index,
+                    result.section_key,
+                    evidence,
+                )
+                payload["importance"] = matched if matched is not None else 1.0
             if "substitutable" not in payload or payload.get("substitutable") is None:
                 payload["substitutable"] = False
             if "min_years" not in payload:

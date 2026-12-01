@@ -13,6 +13,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from mylinkedge_agent_tools.postgres import JobDescription
 
+from jd_agent.graphs.jd_extract.nodes.save_jd_sections.models import section_entry_text
 from jd_agent.graphs.resume_generate.state import ResumeGenerateState
 from jd_agent.integrations.skills_graph import get_skills_graph
 from jd_agent.shared.skill_closures import DOMAIN_SKILL_TYPE
@@ -168,7 +169,7 @@ def _requirements_text(sections: dict[str, Any]) -> str:
                 continue
             if str(entry.get("section_type") or "") != _REQUIREMENTS_SECTION:
                 continue
-            return str(entry.get("content") or "").strip()
+            return section_entry_text(entry).strip()
         return ""
 
     raw = sections.get(_REQUIREMENTS_SECTION) if isinstance(sections, dict) else None

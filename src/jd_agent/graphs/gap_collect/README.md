@@ -142,9 +142,8 @@ Each element is one skill in the demand closure, sorted by descending `gap`.
 | `skill_type`        | string  | Ontology type (e.g. Tool, Knowledge). Domain nodes are not in closures.             |
 | `zone`              | string  | `confirmed` | `latent` | `true_gap`.                                                |
 | `latent_kind`       | string  | For latent: `implied` | `adjacent`; otherwise `""`.                                 |
-| `requirement_level` | number  | Priority in `[0, 1]` from the JD skill. `1` is required (highest). Closure-only skills default to `1`. |
 | `listed_on_jd`      | boolean | `true` if listed on the JD seed list; `false` if only pulled in via demand closure. |
-| `weight`            | number  | Importance weight in fit/gap (currently default `1.0` for all).                     |
+| `weight`            | number  | JD skill weight in `[0, 1]` (`1` is required). Seeds demand and scales fit/gap. Closure-only skills default to `1`. |
 | `d_star`            | number  | Demand closure strength—how much the role needs this skill.                         |
 | `s_star`            | number  | Supply closure mastery—how much the profile implies this skill.                     |
 | `s_star_baseline`   | number  | Mean `s_star` of degree-matched random profiles (chance level for this skill).      |

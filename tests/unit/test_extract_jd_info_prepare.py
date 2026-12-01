@@ -50,6 +50,25 @@ def test_section_content_falls_back_to_flat_without_canonical() -> None:
     assert section_content_for_key(sections, "requirements") == "Must know Python"
 
 
+def test_section_content_joins_canonical_sentences() -> None:
+    sections = {
+        "canonical": {
+            "sections": [
+                {
+                    "section_type": "responsibilities",
+                    "sentences": [
+                        {"text": "Own the roadmap.", "importance": 0.9},
+                        {"text": "Ship features.", "importance": 0.6},
+                    ],
+                }
+            ]
+        }
+    }
+    assert section_content_for_key(sections, "responsibilities") == (
+        "Own the roadmap.\nShip features."
+    )
+
+
 def test_section_content_falls_back_to_canonical() -> None:
     sections = {
         "canonical": {

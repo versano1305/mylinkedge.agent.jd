@@ -457,7 +457,7 @@ def publish_skill_linked_from_state(
     """Publish ``skill_linked`` from a ``jd_extract`` node.
 
     ``context.skills`` and each link's ``properties`` carry the full
-    ``job_description.skills`` row shape (``requirement_level`` plus extractor
+    ``job_description.skills`` row shape (``weight`` plus extractor
     extras such as ``aliases``, ``surface_form``, and ``evidence_sentence``).
     """
     jd_id = _non_empty_str(state.get("jd_id"))

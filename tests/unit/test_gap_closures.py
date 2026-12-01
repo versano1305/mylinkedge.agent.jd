@@ -35,8 +35,9 @@ def _is_domain():
 def test_demand_closure_propagates_to_prerequisites() -> None:
     d_star = closures.demand_closure({"A": 1.0}, EDGES, _is_domain())
     assert d_star["A"] == pytest.approx(1.0)
-    assert d_star["C"] == pytest.approx(closures.DEMAND_GAMMA)  # REQUIRES
-    assert d_star["B"] == pytest.approx(closures.DEMAND_GAMMA)  # USES
+    # REQUIRES and USES both carry demand factor 0.85 in the taxonomy.
+    assert d_star["C"] == pytest.approx(0.85)  # REQUIRES
+    assert d_star["B"] == pytest.approx(0.85)  # USES
     assert "D" not in d_star  # Domain masked
 
 
@@ -148,7 +149,7 @@ def test_compute_gaps_node_builds_full_payload(monkeypatch) -> None:
         _fake_graph,
     )
     state = {
-        "jd_raw_skills": [{"id": "A", "name": "Microservices", "requirement_level": 0.4}],
+        "jd_raw_skills": [{"id": "A", "name": "Microservices", "weight": 0.4}],
         "user_skill_ids": ["B"],
         "evidence_skill_ids": ["B"],
     }
@@ -172,10 +173,13 @@ def test_compute_gaps_node_builds_full_payload(monkeypatch) -> None:
 
     zones_seen = {row["skill_id"]: row["zone"] for row in gaps["skills"]}
     by_id = {row["skill_id"]: row for row in gaps["skills"]}
-    assert by_id["A"]["requirement_level"] == 0.4
-    assert isinstance(by_id["A"]["requirement_level"], float)
-    assert by_id["B"]["requirement_level"] == 1.0
-    assert by_id["C"]["requirement_level"] == 1.0
+    assert by_id["A"]["weight"] == 0.4
+    assert isinstance(by_id["A"]["weight"], float)
+    assert by_id["B"]["weight"] == 1.0
+    assert by_id["C"]["weight"] == 1.0
+    assert all("requirement_level" not in row for row in gaps["skills"])
+    # Listed skills seed demand at their weight; closure-only skills stay at 1.0.
+    assert by_id["A"]["d_star"] == 0.4
     assert zones_seen["B"] == "confirmed"  # evidence-backed
     # A and C are demanded but unmet → interview candidates exist.
     assert out["interview_candidates"]

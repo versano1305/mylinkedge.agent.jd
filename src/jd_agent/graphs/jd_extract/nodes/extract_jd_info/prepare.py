@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from jd_agent.graphs.jd_extract.nodes.extract_jd_info.models import SectionWorkItem
+from jd_agent.graphs.jd_extract.nodes.save_jd_sections.models import section_entry_text
 from jd_agent.integrations.supabase.prompt_config_repository import (
     PROCESS_META_KEYS,
     PromptConfigRow,
@@ -25,7 +26,7 @@ def _canonical_content(sections: dict[str, Any], key: str) -> str | None:
             continue
         if str(entry.get("section_type") or "") != key:
             continue
-        return str(entry.get("content") or "").strip()
+        return section_entry_text(entry).strip()
     return ""
 
 

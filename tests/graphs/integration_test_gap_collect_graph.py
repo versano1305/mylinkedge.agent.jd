@@ -19,15 +19,13 @@ handled by event-hub consumers, not by the graph directly.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
-from dotenv import load_dotenv
 
 from jd_agent.graphs.gap_collect.gap_collect_graph import graph
+from jd_agent.shared.env import load_repo_env
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(_REPO_ROOT / ".env")
+load_repo_env()
 
 
 def _integration_env_ready() -> bool:

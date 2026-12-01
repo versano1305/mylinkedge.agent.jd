@@ -23,16 +23,14 @@ from __future__ import annotations
 import os
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 import pytest
-from dotenv import load_dotenv
 
 from jd_agent.graphs.jd_extract.nodes import resolve_company
 from jd_agent.integrations.supabase.jd_repository import JobDescription
+from jd_agent.shared.env import load_repo_env
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(_REPO_ROOT / ".env")
+load_repo_env()
 
 
 def _hub_status_reachable() -> bool:

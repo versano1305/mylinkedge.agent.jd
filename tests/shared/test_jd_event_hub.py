@@ -272,7 +272,7 @@ def test_publish_skill_linked_from_state_includes_saved_skill_fields(
 
     saved_skill = {
         **_EXTRACTED_SOLUTION_ARCHITECTURE,
-        "requirement_level": 1.0,
+        "weight": 1.0,
     }
     mock_publish.assert_called_once()
     assert mock_publish.call_args.kwargs["context"]["skills"] == [saved_skill]
@@ -300,7 +300,7 @@ def test_publish_skill_linked_from_state_uses_jd_skills_when_context_omits_them(
     assert mock_publish.call_args.kwargs["context"]["skills"] == [
         skill.model_dump(mode="json")
     ]
-    assert mock_publish.call_args.kwargs["context"]["skills"][0]["requirement_level"] == 1.0
+    assert mock_publish.call_args.kwargs["context"]["skills"][0]["weight"] == 1.0
     assert mock_publish.call_args.kwargs["context"]["skills"][0]["aliases"] == (
         _EXTRACTED_SOLUTION_ARCHITECTURE["aliases"]
     )

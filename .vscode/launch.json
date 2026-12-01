@@ -8,6 +8,7 @@
       "module": "jd_agent.container.cli",
       "args": ["--container", "sqs"],
       "cwd": "${workspaceFolder}",
+      // debugpy supports one envFile; shared.env is loaded by load_repo_env() in cli
       "envFile": "${workspaceFolder}/.env",
       "env": {
         "PYTHONPATH": "${workspaceFolder}/src"
@@ -23,6 +24,7 @@
       "module": "jd_agent.container.cli",
       "args": ["--container", "grpc"],
       "cwd": "${workspaceFolder}",
+      // debugpy supports one envFile; shared.env is loaded by load_repo_env() in cli
       "envFile": "${workspaceFolder}/.env",
       "env": {
         "PYTHONPATH": "${workspaceFolder}/src",
@@ -39,6 +41,7 @@
       "module": "jd_agent.container.cli",
       "args": ["--container", "http"],
       "cwd": "${workspaceFolder}",
+      // debugpy supports one envFile; shared.env is loaded by load_repo_env() in cli
       "envFile": "${workspaceFolder}/.env",
       "env": {
         "PYTHONPATH": "${workspaceFolder}/src",

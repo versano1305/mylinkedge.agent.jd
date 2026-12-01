@@ -13,6 +13,6 @@ DEFAULT_HTTP_PORT = 8080
 
 
 def serve() -> None:
-    host = os.getenv("HTTP_HOST", DEFAULT_HTTP_HOST)
-    port = int(os.getenv("HTTP_PORT", str(DEFAULT_HTTP_PORT)))
+    host = os.getenv("JD_GRAPH_HTTP_HOST", DEFAULT_HTTP_HOST)
+    port = int(os.getenv("JD_GRAPH_HTTP_PORT", str(DEFAULT_HTTP_PORT)))
     uvicorn.run(build_app(), host=host, port=port)

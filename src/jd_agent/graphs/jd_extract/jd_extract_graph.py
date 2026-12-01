@@ -14,7 +14,7 @@ Flow
      per non-empty section and records each id
    - ``collect_section_skill_results`` polls all event ids in batches
      (``EventStatusClient.get_many``) and maps results per section
-   - ``initialize_missing_skill_fields`` applies temporary P-1 fallback fields
+   - ``initialize_missing_skill_fields`` applies P-1 fallbacks and sentence importance
    - ``save_jd_skills`` merges results and writes ``job_description.skills``
 6. ``compute_demands`` runs ``GraphAlgorithmsClient.compute_demand`` on those
    skills and publishes ``JD_EXTRACTION_DATA`` with kind ``demands``.

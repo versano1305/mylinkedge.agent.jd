@@ -18,10 +18,8 @@ validates that object and does not load it. The row will be updated in place.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
-from dotenv import load_dotenv
 
 from jd_agent.graphs.jd_extract.jd_extract_graph import graph
 from jd_agent.integrations.supabase.client import client_from_env
@@ -29,9 +27,9 @@ from jd_agent.integrations.supabase.jd_repository import (
     JOB_DESCRIPTION_TABLE,
     normalize_job_description,
 )
+from jd_agent.shared.env import load_repo_env
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(_REPO_ROOT / ".env")
+load_repo_env()
 
 
 def _integration_env_ready() -> bool:

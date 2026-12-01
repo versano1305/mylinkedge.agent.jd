@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from supabase import Client
 
 JOB_DESCRIPTION_TABLE = "job_description"
@@ -48,12 +48,28 @@ URL_ORIGIN_TYPES: frozenset[str] = frozenset(
 
 
 class JobDescriptionSkill(BaseModel):
-    """Skill entry stored on a job description."""
+    """Skill entry stored on a job description.
+
+    ``weight`` is the skill's weight in ``[0, 1]`` (``1.0`` is required). A
+    numeric ``importance`` on the payload wins over a stored ``weight``.
+    """
 
     id: str | None = None
     name: str = ""
-    requirement_level: float = 1.0
+    weight: float = 1.0
     model_config = {"extra": "allow"}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _weight_from_importance(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or "importance" not in data:
+            return data
+        importance = data.get("importance")
+        if isinstance(importance, bool) or not isinstance(importance, (int, float)):
+            return data
+        data = dict(data)
+        data["weight"] = importance
+        return data
 
 
 class JobDescription(BaseModel):

@@ -12,6 +12,7 @@ from typing import Any
 from jd_agent.graphs.jd_extract.nodes.save_jd_sections.models import (
     JDSectionParseResult,
     SectionConfig,
+    section_entry_text,
 )
 from jd_agent.graphs.jd_extract.state import JdExtractState
 
@@ -57,7 +58,7 @@ def _content_by_type(canonical: dict[str, Any]) -> dict[str, str]:
         section_type = str(entry.get("section_type") or "").strip()
         if not section_type:
             continue
-        by_type[section_type] = str(entry.get("content") or "")
+        by_type[section_type] = section_entry_text(entry)
     return by_type
 
 

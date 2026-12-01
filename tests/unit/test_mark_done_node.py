@@ -48,7 +48,7 @@ def test_mark_done_updates_status_and_streams_finish() -> None:
             {
                 "id": None,
                 "name": "Python",
-                "requirement_level": 1.0,
+                "weight": 1.0,
                 "source": "taxonomy",
             }
         ],
@@ -63,7 +63,7 @@ def test_mark_done_updates_status_and_streams_finish() -> None:
         {
             "id": None,
             "name": "Python",
-            "requirement_level": 1.0,
+            "weight": 1.0,
             "source": "taxonomy",
         }
     ]

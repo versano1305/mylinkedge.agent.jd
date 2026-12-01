@@ -2,14 +2,17 @@
 
 Ported from ``notebooks/jd_gap_collector_v2`` (skills.ai.agents). Two closures:
 
-* **Demand closure** — forward max-product on ``REQUIRES``/``USES``: a job that
-  needs skill A also needs A's learning/runtime prerequisites.
-* **Supply closure** — multi-source noisy-OR with the calibrated α table: owning
-  a skill lifts the mastery of its related skills (asymmetric per direction).
+* **Demand closure** — forward max-product on demand edges (those whose
+  ``EdgePropagation.demand`` is not ``None``): a job that needs skill A also
+  needs A's learning/runtime prerequisites.
+* **Supply closure** — multi-source noisy-OR with per-edge-type α values read
+  from the taxonomy: owning a skill lifts the mastery of its related skills
+  (asymmetric per direction).
 
 ``Domain`` skills are context, not competence, and are masked from both closures
-(see the skill-graph core model). The α coefficients are calibrated values — do
-not invent new ones here.
+(see the skill-graph core model).  Propagation coefficients are read once from
+the taxonomy via :func:`get_skill_propagation`; callers that need offline
+testing should mock that function.
 
 Supply is damped against ontology density so that adding edges does not
 inflate mastery on its own (see ``docs/fit_normalization.md``):
@@ -17,7 +20,7 @@ inflate mastery on its own (see ``docs/fit_normalization.md``):
 * **Fan-out scaling** — an arc's α is scaled by
   ``min(1, (SUPPLY_FANOUT_REF / fanout) ** SUPPLY_FANOUT_BETA)``, where
   ``fanout`` counts the arcs of the same edge type and direction leaving the
-  source. Fan-out is a property of the *whole* graph: callers that run the
+  source.  Fan-out is a property of the *whole* graph: callers that run the
   closure over a pruned edge list must pass the full-graph ``fanout``.
 * **Top-k noisy-OR** — only the ``SUPPLY_TOP_K`` strongest contributions into
   a skill are combined, so parallel paths added by an expansion stop
@@ -26,15 +29,20 @@ inflate mastery on its own (see ``docs/fit_normalization.md``):
 
 from __future__ import annotations
 
+import functools
 import warnings
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import contextmanager
+from collections.abc import Iterator
+from unittest.mock import patch
 
 import networkx as nx
 
+from mylinkedge_agent_tools.taxonomy.models import EdgePropagation
+
 Edge = tuple[str, str, str]  # (source_id, target_id, rel_type); source -[:rel]-> target
 
-DEMAND_GAMMA = 0.85
 SUPPLY_HOPS = 3
 DOMAIN_SKILL_TYPE = "Domain"
 
@@ -43,19 +51,6 @@ SUPPLY_FANOUT_REF = 3
 SUPPLY_FANOUT_BETA = 0.5
 SUPPLY_TOP_K = 2
 
-# Calibrated mastery-propagation coefficients (edge_type, direction) → α.
-# Forward = owning the source implies the target; backward = the reverse.
-ALPHA: dict[tuple[str, str], float] = {
-    ("REQUIRES", "fwd"): 0.90,
-    ("REQUIRES", "bwd"): 0.00,
-    ("USES", "fwd"): 0.80,
-    ("USES", "bwd"): 0.05,
-    ("ENABLES", "fwd"): 0.70,
-    ("ENABLES", "bwd"): 0.25,
-    ("PART_OF", "fwd"): 0.1, # Set to 0.1 Since all skills started with PART_OF and not been evaluated yet. 
-    ("PART_OF", "bwd"): 0.1,
-}
-
 IsDomain = Callable[[str], bool]
 
 SupplyInfluence = tuple[str, str, float]  # (source_id, target_id, α)
@@ -63,6 +58,49 @@ SupplyInfluence = tuple[str, str, float]  # (source_id, target_id, α)
 # Arc count per ``fanout_key(source, rel_type, direction)``.
 SupplyFanout = dict[str, int]
 
+
+# ---------------------------------------------------------------------------
+# Propagation coefficients — loaded from taxonomy, cached per process.
+# ---------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=1)
+def get_skill_propagation() -> dict[str, EdgePropagation]:
+    """Load Skill→Skill propagation coefficients from the taxonomy (once per process).
+
+    Returns the same dict produced by ``TaxonomyGraph.skill_propagation()``,
+    keyed by relationship type (``REQUIRES``, ``USES``, ``ENABLES``,
+    ``PART_OF``).  Callers that need deterministic offline behaviour should
+    mock this function; see :class:`MockSkillPropagation`.
+    """
+    from mylinkedge_agent_tools.taxonomy import get_taxonomy_graph
+
+    return get_taxonomy_graph().skill_propagation()
+
+
+@contextmanager
+def MockSkillPropagation(propagation: dict[str, EdgePropagation]) -> Iterator[None]:
+    """Context manager: patch :func:`get_skill_propagation` for offline tests.
+
+    Clears the LRU cache before and after, so the mock is used even if the
+    real function was called earlier in the process.
+
+    Example::
+
+        with MockSkillPropagation(DEFAULT_PROPAGATION):
+            d_star = demand_closure(seeds, edges, is_domain)
+    """
+    get_skill_propagation.cache_clear()
+    with patch(
+        "jd_agent.shared.skill_closures.get_skill_propagation",
+        return_value=propagation,
+    ):
+        yield
+    get_skill_propagation.cache_clear()
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 def make_is_domain(skill_meta: dict[str, dict[str, str]]) -> IsDomain:
     """Build an ``is_domain`` predicate from skill metadata."""
@@ -73,15 +111,21 @@ def make_is_domain(skill_meta: dict[str, dict[str, str]]) -> IsDomain:
     return _is_domain
 
 
-def scc_warn(edges: list[Edge]) -> list[str]:
-    """Warn when ``REQUIRES ∪ USES`` has a cycle (breaks propagation).
+def scc_warn(
+    edges: list[Edge],
+    propagation: dict[str, EdgePropagation] | None = None,
+) -> list[str]:
+    """Warn when demand-edge types have a cycle (breaks max-product propagation).
 
     Returns a small sample of a cyclic component for diagnostics (empty when
     acyclic).
     """
+    if propagation is None:
+        propagation = get_skill_propagation()
+    demand_types = {rel for rel, ep in propagation.items() if ep.demand is not None}
     g = nx.DiGraph()
     for u, v, r in edges:
-        if r in ("REQUIRES", "USES"):
+        if r in demand_types:
             g.add_edge(u, v)
     if g.number_of_nodes() == 0:
         return []
@@ -90,7 +134,7 @@ def scc_warn(edges: list[Edge]) -> list[str]:
         return []
     sample = sorted(next(iter(cyclic)))[:5]
     warnings.warn(
-        f"REQUIRES∪USES has {len(cyclic)} non-trivial SCC(s); sample={sample}. "
+        f"Demand-edge graph has {len(cyclic)} non-trivial SCC(s); sample={sample}. "
         "Closures may saturate — fix ontology cycles.",
         stacklevel=2,
     )
@@ -102,7 +146,9 @@ def fanout_key(source: str, rel_type: str, direction: str) -> str:
 
 
 def _supply_arcs(
-    edges: list[Edge], is_domain: IsDomain
+    edges: list[Edge],
+    is_domain: IsDomain,
+    propagation: dict[str, EdgePropagation],
 ) -> list[tuple[str, str, float, str]]:
     """``(source, target, α, fanout_key)`` for every propagating arc."""
 
@@ -110,8 +156,11 @@ def _supply_arcs(
     for u, v, r in edges:
         if is_domain(u) or is_domain(v):
             continue
-        a_fwd = ALPHA.get((r, "fwd"), 0.0)
-        a_bwd = ALPHA.get((r, "bwd"), 0.0)
+        ep = propagation.get(r)
+        if ep is None:
+            continue
+        a_fwd = ep.supply_forward
+        a_bwd = ep.supply_backward
         if a_fwd > 0:
             arcs.append((u, v, a_fwd, fanout_key(u, r, "fwd")))
         if a_bwd > 0:
@@ -119,11 +168,17 @@ def _supply_arcs(
     return arcs
 
 
-def supply_fanout(edges: list[Edge], is_domain: IsDomain) -> SupplyFanout:
+def supply_fanout(
+    edges: list[Edge],
+    is_domain: IsDomain,
+    propagation: dict[str, EdgePropagation] | None = None,
+) -> SupplyFanout:
     """Count propagating arcs per source, edge type, and direction."""
 
+    if propagation is None:
+        propagation = get_skill_propagation()
     counts: dict[str, int] = defaultdict(int)
-    for _src, _tgt, _alpha, key in _supply_arcs(edges, is_domain):
+    for _src, _tgt, _alpha, key in _supply_arcs(edges, is_domain, propagation):
         counts[key] += 1
     return dict(counts)
 
@@ -144,16 +199,18 @@ def build_supply_influence(
     edges: list[Edge],
     is_domain: IsDomain,
     fanout: SupplyFanout | None = None,
+    propagation: dict[str, EdgePropagation] | None = None,
 ) -> list[SupplyInfluence]:
     """Directed supply-propagation arcs with fan-out-scaled α.
 
     ``fanout`` defaults to counts over ``edges``; pass the full-graph counts
     when ``edges`` is a pruned subset so α matches the unpruned closure.
     """
-
-    arcs = _supply_arcs(edges, is_domain)
+    if propagation is None:
+        propagation = get_skill_propagation()
+    arcs = _supply_arcs(edges, is_domain, propagation)
     if fanout is None:
-        fanout = supply_fanout(edges, is_domain)
+        fanout = supply_fanout(edges, is_domain, propagation)
     return [
         (src, tgt, alpha * fanout_scale(fanout.get(key, 1)))
         for src, tgt, alpha, key in arcs
@@ -164,43 +221,53 @@ def demand_closure(
     seed_weights: dict[str, float],
     edges: list[Edge],
     is_domain: IsDomain,
-    gamma: float = DEMAND_GAMMA,
+    propagation: dict[str, EdgePropagation] | None = None,
 ) -> dict[str, float]:
     """Demand closure ``d*``: how strongly the role requires each skill.
 
     Seeds are the skills the job already names (typically the JD list, each
-    with its demand weight). Walking forward on ``REQUIRES`` (a learning
-    prerequisite) and ``USES`` (a runtime tool) pulls in skills the listing
+    with its demand weight).  Walking forward on demand edges (those whose
+    ``EdgePropagation.demand`` is not ``None``) pulls in skills the listing
     does not mention: a role that needs skill A also needs what A requires
-    and what A uses. Each hop multiplies demand by ``gamma``, so an implied
-    skill is required, and more weakly the further it sits from a seed.
-    When several paths reach the same skill, the strongest demand is kept
-    (max-product). ``Domain`` skills are industry context and are left out.
+    and what A uses.  Each hop multiplies demand by that edge type's demand
+    factor, so an implied skill is weighted more weakly the further it sits
+    from a seed.  When several paths reach the same skill, the strongest
+    demand is kept (max-product).  ``Domain`` skills are industry context
+    and are left out.
 
-    The returned map is that expanded demand set: skill id → demand weight
-    in ``(0, seed]``. Seeds keep the weight they were given; every other
+    The returned map is the expanded demand set: skill id → demand weight
+    in ``(0, seed]``.  Seeds keep the weight they were given; every other
     entry is a prerequisite or tool the graph says the role still needs.
     Callers use it as the demand side of the gap against the supply
     closure ``s*``.
     """
+    if propagation is None:
+        propagation = get_skill_propagation()
+
+    demand_factors: dict[str, float] = {
+        rel: ep.demand  # type: ignore[misc]
+        for rel, ep in propagation.items()
+        if ep.demand is not None
+    }
+
     # d starts as the named demand; propagation only adds or raises entries.
     d: dict[str, float] = defaultdict(float, seed_weights)
-    # source -[:REQUIRES|USES]-> target means "needing source also needs target".
-    children: dict[str, list[str]] = defaultdict(list)
+    # source -[:DEMAND_TYPE]-> target means "needing source also needs target".
+    children: dict[str, list[tuple[str, float]]] = defaultdict(list)
     for u, v, r in edges:
-        if r in ("REQUIRES", "USES") and not is_domain(v) and not is_domain(u):
-            children[u].append(v)
+        factor = demand_factors.get(r)
+        if factor is not None and not is_domain(v) and not is_domain(u):
+            children[u].append((v, factor))
 
-    # Relax until demand stops rising. A skill's weight is gamma times the
-    # strongest parent, so distance from a seed discounts how required it is.
+    # Relax until demand stops rising.
     for _ in range(max(len(d) + 20, 50)):
         changed = False
         nxt = dict(d)
         for u, du in list(d.items()):
             if du <= 0:
                 continue
-            for v in children.get(u, []):
-                cand = gamma * du
+            for v, factor in children.get(u, []):
+                cand = factor * du
                 if cand > nxt.get(v, 0.0):
                     nxt[v] = cand
                     changed = True
@@ -218,13 +285,16 @@ def supply_closure_noisy_or(
     *,
     fanout: SupplyFanout | None = None,
     top_k: int | None = SUPPLY_TOP_K,
+    propagation: dict[str, EdgePropagation] | None = None,
 ) -> dict[str, float]:
     """Top-k noisy-OR supply propagation with fan-out-scaled α, both directions.
 
     ``fanout`` is forwarded to ``build_supply_influence``. ``top_k=None``
     combines every contribution (plain noisy-OR).
     """
-    influence = build_supply_influence(edges, is_domain, fanout)
+    if propagation is None:
+        propagation = get_skill_propagation()
+    influence = build_supply_influence(edges, is_domain, fanout, propagation)
 
     s: dict[str, float] = defaultdict(
         float, {k: float(v) for k, v in seeds.items() if v > 0}

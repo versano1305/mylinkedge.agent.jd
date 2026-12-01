@@ -17,12 +17,12 @@ _SKILL_FIELDS = ("id", "name", "skillType")
 
 @thinking("Loading JD skill targets…")
 def load_jd_targets(state: GapCollectState, config: RunnableConfig) -> dict[str, Any]:
-    """Build ``{id, name, skillType, requirement_level}`` rows for JD skill ids.
+    """Build ``{id, name, skillType, weight}`` rows for JD skill ids.
 
     ``id``, ``name``, and ``skillType`` come from the skills graph. The JD JSON
-    is not a source for those fields. ``requirement_level`` is the JD skill's
-    priority in ``[0, 1]`` (``1.0`` is required). Graph membership is resolved
-    later in ``compute_gaps``.
+    is not a source for those fields. ``weight`` is the JD skill's weight in
+    ``[0, 1]`` (``1.0`` is required; it comes from the skill ``priority``).
+    Graph membership is resolved later in ``compute_gaps``.
     """
     _ = config
     jd = state.get("jd")
@@ -31,19 +31,19 @@ def load_jd_targets(state: GapCollectState, config: RunnableConfig) -> dict[str,
     if not jd.skills:
         raise ValueError(f"job_description {jd.id} has no extracted skills; run jd_extract first")
 
-    levels: dict[str, float] = {}
+    weights: dict[str, float] = {}
     ordered_ids: list[str] = []
     for skill in jd.skills:
         dumped = skill.model_dump()
         sid = str(dumped.get("id") or "").strip()
         if not sid:
             continue
-        level = _requirement_level(dumped.get("importance"))
-        if sid not in levels:
+        weight = _weight(dumped.get("weight"))
+        if sid not in weights:
             ordered_ids.append(sid)
-            levels[sid] = level
-        elif level > levels[sid]:
-            levels[sid] = level
+            weights[sid] = weight
+        elif weight > weights[sid]:
+            weights[sid] = weight
 
     if not ordered_ids:
         raise ValueError(f"job_description {jd.id} skills have no ids; run jd_extract first")
@@ -57,14 +57,14 @@ def load_jd_targets(state: GapCollectState, config: RunnableConfig) -> dict[str,
                 "id": sid,
                 "name": str(row.get("name") or "").strip(),
                 "skillType": str(row.get("skillType") or "").strip(),
-                "requirement_level": levels[sid],
+                "weight": weights[sid],
             }
         )
     return {"jd_raw_skills": raw}
 
 
-def _requirement_level(value: Any) -> float:
-    """Read a priority in ``[0, 1]``. Missing or invalid values weigh ``1.0``."""
+def _weight(value: Any) -> float:
+    """Read a weight in ``[0, 1]``. Missing or invalid values weigh ``1.0``."""
 
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return 1.0
