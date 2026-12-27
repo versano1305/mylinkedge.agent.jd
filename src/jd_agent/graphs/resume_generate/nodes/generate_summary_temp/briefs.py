@@ -17,8 +17,8 @@ from jd_agent.graphs.resume_generate.nodes.build_briefs.static_sections import (
     build_publications,
     build_volunteer,
 )
-from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.constants import (
-    FAKE_STATIC_SKILLS,
+from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.skills import (
+    build_typed_skills,
 )
 
 
@@ -51,10 +51,13 @@ def build_temp_instance_briefs(
 def build_temp_briefs_and_allocation(
     dossier: dict[str, Any],
     jd_context: dict[str, Any],
+    jd_targets: list[dict[str, Any]],
+    jd_domains: list[dict[str, Any]],
 ) -> tuple[dict[str, Any], Allocation]:
     instance_briefs = build_temp_instance_briefs(dossier)
     instance_order = [inst.instance_id for inst in experience_instances(dossier)]
 
+    skills, skills_sources = build_typed_skills(dossier, jd_targets, jd_domains)
     static = {
         "basics": build_basics(dossier, jd_context).model_dump(exclude_none=True),
         "education": [
@@ -73,7 +76,7 @@ def build_temp_briefs_and_allocation(
         "volunteer": [
             v.model_dump(exclude_none=True) for v in build_volunteer(dossier)
         ],
-        "skills": [dict(row) for row in FAKE_STATIC_SKILLS],
+        "skills": skills,
     }
 
     briefs = {
@@ -81,6 +84,7 @@ def build_temp_briefs_and_allocation(
             iid: brief.model_dump() for iid, brief in instance_briefs.items()
         },
         "static": static,
+        "skills_sources": skills_sources,
     }
     allocation = Allocation(instance_order=instance_order)
     return briefs, allocation

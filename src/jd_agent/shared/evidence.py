@@ -49,7 +49,12 @@ def parse_evidence(raw_json: str | list[Any] | dict[str, Any] | None) -> list[Ev
                 sourceKind=str(entry.get("sourceKind") or entry.get("source") or ""),
                 confidence=float(raw_conf),
                 relType=str(entry.get("relType") or ""),
-                sourceDocumentId=entry.get("sourceDocumentId"),
+                sourceDocumentId=(
+                    entry.get("sourceDocumentId")
+                    or entry.get("sourceId")
+                    or entry.get("source_id")
+                    or None
+                ),
             )
         )
     return result

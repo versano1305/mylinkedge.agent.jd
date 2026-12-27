@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from jd_agent.graphs.resume_generate.bullet_guidance import BULLET_STRUCTURE
 from jd_agent.graphs.resume_generate.constants import (
     HIGHLIGHT_MAX_WORDS,
     SUMMARY_MAX_WORDS,
@@ -12,13 +13,14 @@ from jd_agent.graphs.resume_generate.models import InstanceBrief
 
 DEFAULT_SYSTEM_PROMPT = f"""You rewrite evidence atoms into resume bullets for one role.
 
+{BULLET_STRUCTURE}
+
 Rules:
 - Produce exactly the requested number of bullets. Each bullet uses 1–2 listed atoms only.
 - Use listed JD TERMS verbatim when the atom supports them. Do not name other tools, technologies, clients, or scope.
 - Keep every number exactly as given in the atoms. Do not add numbers.
 - Start each bullet with a strong verb. Use past tense for past roles and present tense for current roles. No first person.
 - Each bullet must be at most {HIGHLIGHT_MAX_WORDS} words. No two bullets may start with the same verb.
-- When a metric exists, order as action, scope, then result.
 - Optional one-line role summary: at most {SUMMARY_MAX_WORDS} words, using only industry, company description, and team size from the header.
 - Fill atom_ids and jd_terms_used on every highlight so they match what you wrote.
 """

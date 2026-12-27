@@ -1,13 +1,9 @@
-"""Build ExperienceEvent briefs from experience-keyed community choices."""
+"""Build ExperienceEvent briefs from experience-keyed evidence choices."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from jd_agent.graphs.resume_generate.constants import (
-    CHOICES_HIGHLIGHT_BUDGET,
-    CHOICES_TARGET_JD_SKILLS,
-)
 from jd_agent.graphs.resume_generate.models import BriefTense
 from jd_agent.graphs.resume_generate.nodes.allocate.work_instances import (
     experience_instances,
@@ -34,6 +30,7 @@ def _jd_rows(raw: list[Any]) -> list[JdSkillChoice]:
         out.append(
             JdSkillChoice(
                 skill_id=jid,
+                skill_type=str(row.get("skill_type") or ""),
                 surface_form=str(row.get("surface_form") or ""),
                 evidence_sentence=(
                     sentence.strip() if isinstance(sentence, str) else ""
@@ -70,6 +67,7 @@ def _community_choice(raw: dict[str, Any]) -> CommunityChoice | None:
         user_theme_label=str(raw.get("user_theme_label") or ""),
         skill_ids=skill_ids,
         skill_names=skill_names,
+        tools=[str(t) for t in (raw.get("tools") or [])],
         evidence_texts=evidence_texts,
         jd_skills=_jd_rows(list(raw.get("jd_skills") or [])),
         score=float(raw.get("score") or 0.0),
@@ -93,35 +91,6 @@ def choices_for_experience(
     return out
 
 
-_TARGET_RELEVANCE_DECAY = 3
-
-
-def _discounted_target_relevance(choice: CommunityChoice) -> float:
-    """Relevance score r1 + r2/3 + r3/9 + … over JD rows with a surface form."""
-    relevances = sorted(
-        (jd.relevance for jd in choice.jd_skills if jd.surface_form.strip()),
-        reverse=True,
-    )[:CHOICES_TARGET_JD_SKILLS]
-    total = 0.0
-    weight = 1.0
-    for relevance in relevances:
-        total += relevance * weight
-        weight /= _TARGET_RELEVANCE_DECAY
-    return total
-
-
-def limit_choices_to_budget(
-    choices: list[CommunityChoice],
-) -> list[CommunityChoice]:
-    """Keep community choices with the strongest JD relevance, capped."""
-    evidenced = [c for c in choices if c.evidence_texts]
-    evidenced.sort(
-        key=lambda choice: (_discounted_target_relevance(choice), choice.score),
-        reverse=True,
-    )
-    return evidenced[:CHOICES_HIGHLIGHT_BUDGET]
-
-
 def build_choices_instance_briefs(
     dossier: dict[str, Any],
     choices_by_instance: dict[str, list[dict[str, Any]]],
@@ -132,9 +101,7 @@ def build_choices_instance_briefs(
 
     briefs: dict[str, ChoicesInstanceBrief] = {}
     for inst in experience_instances(dossier):
-        choices = limit_choices_to_budget(
-            choices_for_experience(inst.instance_id, choices_by_instance)
-        )
+        choices = choices_for_experience(inst.instance_id, choices_by_instance)
         tense: BriefTense = "present" if inst.end is None else "past"
         briefs[inst.instance_id] = ChoicesInstanceBrief(
             instance_id=inst.instance_id,

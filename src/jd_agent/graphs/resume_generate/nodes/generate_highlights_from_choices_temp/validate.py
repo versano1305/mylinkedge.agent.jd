@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from jd_agent.graphs.resume_generate.constants import (
     HIGHLIGHT_MAX_WORDS,
     SUMMARY_MAX_WORDS,
@@ -15,7 +17,10 @@ from jd_agent.graphs.resume_generate.nodes.generate_highlights_from_choices_temp
 from jd_agent.graphs.resume_generate.nodes.generate_highlights_from_choices_temp.prompts import (
     select_target_jd_skills,
 )
+from jd_agent.graphs.resume_generate.skill_priority import mentions_skill
 from jd_agent.shared.resume_text import word_count
+
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
 
 def _skill_id_lookup(brief: ChoicesInstanceBrief) -> dict[str, str]:
@@ -127,6 +132,16 @@ def _validate_highlight(
     for term in highlight.jd_terms_used:
         if term not in allowed_terms:
             errors.append(f"{prefix}: jd term {term!r} not licensed for this choice")
+
+    evidence = " ".join(choice.evidence_texts)
+    known_numbers = set(_NUMBER_RE.findall(evidence))
+    for number in _NUMBER_RE.findall(highlight.text):
+        if number not in known_numbers:
+            errors.append(f"{prefix}: number {number!r} is not in the evidence")
+
+    named_tools = [t for t in choice.tools if mentions_skill(evidence, t)]
+    if named_tools and not any(mentions_skill(highlight.text, t) for t in named_tools):
+        errors.append(f"{prefix}: name at least one of the tools {named_tools}")
 
     first = highlight.text.strip().split()[0].lower() if highlight.text.strip() else ""
     if first:

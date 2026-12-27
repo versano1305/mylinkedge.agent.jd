@@ -1,8 +1,8 @@
-"""Temporary node — JD/user community evidence selection.
+"""Temporary node — evidence selection for resume bullets.
 
-Builds Louvain communities over JD targets and per-experience user skills,
-ranks theme pairs by supply-closure relevance, and emits experience-scoped
-community choices with aggregated evidence spans.
+Splits each experience into evidence units, ranks them by supply-closure
+relevance to the JD, and emits one choice per unit. A span backs only one
+bullet, so bullets never restate each other.
 """
 
 from __future__ import annotations
@@ -17,18 +17,18 @@ from jd_agent.graphs.resume_generate.nodes.allocate.work_instances import (
     experience_instances,
 )
 from jd_agent.graphs.resume_generate.nodes.skill_evidence_select_temp.communities import (
+    EvidenceUnit,
     SkillTheme,
-    aggregate_evidence,
-    attach_jd_skills_for_pair,
+    build_evidence_units,
     build_jd_themes,
-    build_user_themes_for_subtree,
+    licensed_jd_skills,
     score_theme_pair,
-    skill_ids_with_evidence_in_subtree,
-    skill_names_for_ids,
 )
+from jd_agent.graphs.resume_generate.skill_priority import display_name, is_generic_tool
 from jd_agent.graphs.resume_generate.state import ResumeGenerateState
 from jd_agent.integrations.skills_graph import get_skills_graph
 from jd_agent.shared.evidence import parse_evidence
+from jd_agent.shared.gap_zones import central_member_label
 from jd_agent.shared.skill_closures import (
     make_is_domain,
     supply_closure_noisy_or,
@@ -45,12 +45,14 @@ class _Occurrence:
     parent_instance_id: str | None
     evidence_text: str
     confidence: float
+    source_kind: str = ""
+    source_id: str = ""
 
 
 def skill_evidence_select_temp(
     state: ResumeGenerateState, config: RunnableConfig
 ) -> dict[str, Any]:
-    """Match JD and user communities per experience; write ``choices_by_instance``."""
+    """Rank evidence units per experience; write ``choices_by_instance``."""
 
     _ = config
     dossier = state.get("dossier")
@@ -100,68 +102,62 @@ def skill_evidence_select_temp(
 
     for inst in experience_instances(dossier):
         exp_id = inst.instance_id
-        evidenced_ids = skill_ids_with_evidence_in_subtree(occurrences, exp_id)
-        if not evidenced_ids:
-            continue
-        user_themes = build_user_themes_for_subtree(evidenced_ids, edges, skill_meta)
-        if not jd_themes or not user_themes:
-            continue
+        units = build_evidence_units(occurrences, exp_id, ranked_jd, relevance)
 
-        ranked_pairs: list[tuple[float, SkillTheme, SkillTheme]] = []
-        for user_theme in user_themes:
-            for jd_theme in jd_themes:
-                score = score_theme_pair(
-                    user_theme, jd_theme, jd_weights, relevance
-                )
-                if score > 0.0:
-                    ranked_pairs.append((score, user_theme, jd_theme))
-        ranked_pairs.sort(key=lambda row: -row[0])
-
-        instance_choices: list[dict[str, Any]] = []
-        for score, user_theme, jd_theme in ranked_pairs:
-            if len(instance_choices) >= CHOICES_HIGHLIGHT_BUDGET:
-                break
-            members = {sid for sid in user_theme.skill_ids if sid in evidenced_ids}
-            if not members:
-                continue
-            evidence_texts = aggregate_evidence(occurrences, members, exp_id)
-            if not evidence_texts:
-                continue
-            jd_skills = attach_jd_skills_for_pair(
-                members, jd_theme, jd_row_by_id, relevance
+        ranked: list[tuple[float, EvidenceUnit, SkillTheme]] = []
+        for unit in units:
+            scores = [
+                (score_theme_pair(unit.skill_names, theme, jd_weights, relevance), theme)
+                for theme in jd_themes
+            ]
+            best_theme = max(scores, key=lambda row: row[0])[1]
+            total = sum(score for score, _ in scores) + sum(
+                row["weight"]
+                for row in licensed_jd_skills(unit, ranked_jd, relevance)
+                if row["skill_type"] == "Tool" and row["skill_id"] not in unit.skill_names
             )
-            choice_id = f"{jd_theme.id}:{user_theme.id}"
-            instance_choices.append(
+            ranked.append((total, unit, best_theme))
+        ranked.sort(key=lambda row: row[0], reverse=True)
+
+        choices: list[dict[str, Any]] = []
+        for index, (score, unit, jd_theme) in enumerate(ranked):
+            unit_id = f"evidence-{index}"
+            choices.append(
                 {
-                    "choice_id": choice_id,
+                    "choice_id": f"{jd_theme.id}:{unit_id}",
                     "jd_theme_id": jd_theme.id,
                     "jd_theme_label": jd_theme.label,
-                    "user_theme_id": user_theme.id,
-                    "user_theme_label": user_theme.label,
-                    "skill_ids": sorted(members),
-                    "skill_names": skill_names_for_ids(
-                        members, occurrences, skill_meta
+                    "user_theme_id": unit_id,
+                    "user_theme_label": central_member_label(
+                        list(unit.skill_names), edges, skill_meta
                     ),
-                    "evidence_texts": evidence_texts,
-                    "jd_skills": jd_skills,
+                    "skill_ids": list(unit.skill_names),
+                    "skill_names": list(unit.skill_names.values()),
+                    "tools": [
+                        display_name(name)
+                        for sid, name in unit.skill_names.items()
+                        if skill_meta.get(sid, {}).get("skillType") == "Tool"
+                        and not is_generic_tool(name, unit.evidence_texts)
+                    ],
+                    "evidence_texts": unit.evidence_texts,
+                    "jd_skills": licensed_jd_skills(unit, ranked_jd, relevance),
                     "score": round(score, 4),
                 }
             )
 
-        if instance_choices:
-            choices_by_instance[exp_id] = instance_choices
+        if choices:
+            choices_by_instance[exp_id] = choices[:CHOICES_HIGHLIGHT_BUDGET]
             trace_by_experience[exp_id] = {
-                "user_themes": [
-                    {"id": t.id, "label": t.label, "skill_ids": list(t.skill_ids)}
-                    for t in user_themes
-                ],
-                "ranked_pairs": [
+                "evidence_units": [
                     {
-                        "score": round(s, 4),
-                        "user_theme_id": ut.id,
-                        "jd_theme_id": jt.id,
+                        "id": choice["user_theme_id"],
+                        "label": choice["user_theme_label"],
+                        "skill_ids": choice["skill_ids"],
+                        "jd_theme_id": choice["jd_theme_id"],
+                        "score": choice["score"],
+                        "selected": index < CHOICES_HIGHLIGHT_BUDGET,
                     }
-                    for s, ut, jt in ranked_pairs[:20]
+                    for index, choice in enumerate(choices)
                 ],
             }
 
@@ -248,6 +244,8 @@ def _index_occurrences(
                         parent_instance_id=parent_id,
                         evidence_text=text,
                         confidence=float(conf),
+                        source_kind=str(entry.get("sourceKind") or ""),
+                        source_id=str(entry.get("sourceDocumentId") or ""),
                     )
                 )
 

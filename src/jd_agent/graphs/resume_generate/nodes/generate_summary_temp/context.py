@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.constants import (
-    FAKE_STATIC_SKILLS,
-)
 from jd_agent.shared.resume_metrics import extract_metrics
 from jd_agent.shared.summary_grounding import allowed_summary_terms
 
@@ -65,7 +62,3 @@ def build_temp_summary_context(
 
 def has_temp_summary_content(context: dict[str, Any]) -> bool:
     return bool(context.get("highlights") or context.get("skills_keywords"))
-
-
-def default_static_skills() -> list[dict[str, Any]]:
-    return [dict(row) for row in FAKE_STATIC_SKILLS]

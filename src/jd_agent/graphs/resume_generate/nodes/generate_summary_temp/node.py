@@ -15,7 +15,6 @@ from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.briefs import (
 )
 from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.context import (
     build_temp_summary_context,
-    default_static_skills,
     has_temp_summary_content,
 )
 from jd_agent.graphs.resume_generate.state import ResumeGenerateState
@@ -37,9 +36,14 @@ def generate_summary_temp(
     if isinstance(generated_from, dict):
         generated = dict(generated_from)
 
-    briefs, allocation = build_temp_briefs_and_allocation(dossier, jd_context)
+    briefs, allocation = build_temp_briefs_and_allocation(
+        dossier,
+        jd_context,
+        list(state.get("jd_targets") or []),
+        list(state.get("jd_domains") or []),
+    )
     static = briefs.get("static") if isinstance(briefs.get("static"), dict) else {}
-    static_skills = list(static.get("skills") or default_static_skills())
+    static_skills = list(static.get("skills") or [])
     basics = static.get("basics") if isinstance(static.get("basics"), dict) else {}
     basics_label = str(basics.get("label") or "")
 

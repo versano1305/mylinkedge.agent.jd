@@ -17,6 +17,7 @@ class JdSkillChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     skill_id: str
+    skill_type: str = ""
     surface_form: str = ""
     evidence_sentence: str = ""
     weight: float = 0.0
@@ -24,7 +25,7 @@ class JdSkillChoice(BaseModel):
 
 
 class CommunityChoice(BaseModel):
-    """Matched JD and user theme with aggregated evidence for one experience."""
+    """One evidence unit with its best JD theme and the JD terms it licenses."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -35,6 +36,7 @@ class CommunityChoice(BaseModel):
     user_theme_label: str = ""
     skill_ids: list[str] = Field(default_factory=list)
     skill_names: list[str] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list)
     evidence_texts: list[str] = Field(default_factory=list)
     jd_skills: list[JdSkillChoice] = Field(default_factory=list)
     score: float = 0.0
@@ -62,10 +64,17 @@ class ChoicesInstanceBrief(BaseModel):
 
 
 class ChoicesGeneratedHighlight(BaseModel):
-    """One bullet with skill provenance (temp LLM shape)."""
+    """One bullet with skill provenance (temp LLM shape).
+
+    The four parts are drafted before ``text`` so the model plans the structure.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
+    action: str
+    challenge_scope: str
+    technical_approach: str
+    result: str = Field(description="Outcome stated in the evidence, or empty.")
     text: str
     skill_ids: list[str] = Field(default_factory=list)
     jd_terms_used: list[str] = Field(default_factory=list)
