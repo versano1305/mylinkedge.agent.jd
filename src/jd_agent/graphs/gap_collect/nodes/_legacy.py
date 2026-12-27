@@ -5,7 +5,6 @@ Thin I/O nodes pending per-folder migration (mirrors ``jd_extract`` layout).
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -15,9 +14,6 @@ from mylinkedge_agent_tools.postgres import get_postgres_db
 
 from jd_agent.graphs.gap_collect.state import GapCollectState
 from jd_agent.integrations.supabase.jd_repository import normalize_job_description
-from jd_agent.integrations.supabase.user_resume_builder_repository import (
-    normalize_user_resume_builder,
-)
 from jd_agent.shared.jd_event_hub import (
     publish_jd_gap_analysis_data_from_state,
     publish_jd_gap_analysis_end_from_state,
@@ -39,7 +35,7 @@ def load_session(
     if loaded is None:
         raise ValueError(f"No user_resume_builder row for id={session_id}")
 
-    session = normalize_user_resume_builder(loaded.session.model_dump())
+    session = loaded.session
     jd = normalize_job_description(loaded.job_description.model_dump())
 
     if jd.extraction_status != "done":
@@ -72,11 +68,10 @@ def save_gaps(state: GapCollectState, config: RunnableConfig) -> dict[str, Any]:
     if not gaps:
         raise ValueError("gaps must be computed before save_gaps")
 
-    gaps_date = datetime.now(UTC).isoformat()
     publish_jd_gap_analysis_data_from_state(
         state,
         kind="gaps",
-        data={"gaps": gaps, "gaps_date": gaps_date},
+        data=gaps,
         config=config,
     )
     return {}

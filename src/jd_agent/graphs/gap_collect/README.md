@@ -2,7 +2,7 @@
 
 The gap collect graph compares a job description’s skill demand to a candidate’s
 evidence on the Skill ontology graph. The result is a single JSON document stored
-on `user_resume_builder.gaps` (jsonb) after `save_gaps`.
+on `user_gap_analysis.gaps` (jsonb) after `save_gaps` publishes `JD_GAP_ANALYSIS_DATA`.
 
 **Invoke:** `{"session_id": "<user_resume_builder uuid>"}` — see
 `gap_collect_graph.py` for the full node pipeline.
@@ -118,7 +118,7 @@ Display-oriented blocks; safe to show candidates without exposing raw closure ma
 | `critical_path`                    | string        | Longest `REQUIRES` chain among **true_gap** skills, as a sentence (learning order hint), or a fallback message if none. |
 | `themes`                           | array         | Louvain communities over unmet skills (latent + true_gap).                                                              |
 | `themes[].id`                      | string        | Stable id, e.g. `theme-1`.                                                                                              |
-| `themes[].label`                   | string        | Human label (PART_OF parent name, Knowledge name, or first member).                                                     |
+| `themes[].label`                   | string        | Display name of the most central Domain, Capability, or Knowledge member. Other types stay in the theme and count toward degree, but cannot be the label. Centrality counts every edge type inside the theme; the same type between a pair counts once. Ties break on higher `d_star`, then name. Empty when the theme has none of those types. |
 | `themes[].size`                    | int           | Number of skills in the community.                                                                                      |
 | `themes[].bars`                    | object        | Counts `{ confirmed, latent, true_gap }` within the theme (usually unmet-only members).                                 |
 | `themes[].skill_ids`               | string[]      | Member skill node ids.                                                                                                  |
@@ -143,7 +143,7 @@ Each element is one skill in the demand closure, sorted by descending `gap`.
 | `zone`              | string  | `confirmed` | `latent` | `true_gap`.                                                |
 | `latent_kind`       | string  | For latent: `implied` | `adjacent`; otherwise `""`.                                 |
 | `listed_on_jd`      | boolean | `true` if listed on the JD seed list; `false` if only pulled in via demand closure. |
-| `weight`            | number  | JD skill weight in `[0, 1]` (`1` is required). Seeds demand and scales fit/gap. Closure-only skills default to `1`. |
+| `weight`            | number  | JD importance in `[0, 1]` for listed skills (`1` when the posting gives no finer signal). Seeds demand and scales fit/gap. Closure-only skills inherit the winning listed seed’s weight. |
 | `d_star`            | number  | Demand closure strength—how much the role needs this skill.                         |
 | `s_star`            | number  | Supply closure mastery—how much the profile implies this skill.                     |
 | `s_star_baseline`   | number  | Mean `s_star` of degree-matched random profiles (chance level for this skill).      |

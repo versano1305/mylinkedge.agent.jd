@@ -217,6 +217,66 @@ def build_supply_influence(
     ]
 
 
+def demand_closure_with_origins(
+    seed_weights: dict[str, float],
+    edges: list[Edge],
+    is_domain: IsDomain,
+    propagation: dict[str, EdgePropagation] | None = None,
+) -> tuple[dict[str, float], dict[str, str]]:
+    """Demand closure plus the winning JD seed id per skill.
+
+    ``origin[v]`` is the listed seed whose max-product path set ``d*[v]``. On
+    equal demand, the origin with the larger seed weight wins so results do
+    not depend on traversal order.
+    """
+    if propagation is None:
+        propagation = get_skill_propagation()
+
+    demand_factors: dict[str, float] = {
+        rel: ep.demand  # type: ignore[misc]
+        for rel, ep in propagation.items()
+        if ep.demand is not None
+    }
+
+    d: dict[str, float] = defaultdict(float, seed_weights)
+    origin: dict[str, str] = {sid: sid for sid in seed_weights}
+    children: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    for u, v, r in edges:
+        factor = demand_factors.get(r)
+        if factor is not None and not is_domain(v) and not is_domain(u):
+            children[u].append((v, factor))
+
+    def _seed_weight(sid: str) -> float:
+        return float(seed_weights.get(sid, 0.0))
+
+    for _ in range(max(len(d) + 20, 50)):
+        changed = False
+        nxt = dict(d)
+        origin_nxt = dict(origin)
+        for u, du in list(d.items()):
+            if du <= 0:
+                continue
+            for v, factor in children.get(u, []):
+                cand = factor * du
+                if cand <= 0:
+                    continue
+                prev = nxt.get(v, 0.0)
+                if cand > prev:
+                    nxt[v] = cand
+                    origin_nxt[v] = origin[u]
+                    changed = True
+                elif cand == prev:
+                    cur_origin = origin_nxt.get(v, v)
+                    new_origin = origin[u]
+                    if _seed_weight(new_origin) > _seed_weight(cur_origin):
+                        origin_nxt[v] = new_origin
+        d = nxt
+        origin = origin_nxt
+        if not changed:
+            break
+    return dict(d), origin
+
+
 def demand_closure(
     seed_weights: dict[str, float],
     edges: list[Edge],
@@ -241,40 +301,10 @@ def demand_closure(
     Callers use it as the demand side of the gap against the supply
     closure ``s*``.
     """
-    if propagation is None:
-        propagation = get_skill_propagation()
-
-    demand_factors: dict[str, float] = {
-        rel: ep.demand  # type: ignore[misc]
-        for rel, ep in propagation.items()
-        if ep.demand is not None
-    }
-
-    # d starts as the named demand; propagation only adds or raises entries.
-    d: dict[str, float] = defaultdict(float, seed_weights)
-    # source -[:DEMAND_TYPE]-> target means "needing source also needs target".
-    children: dict[str, list[tuple[str, float]]] = defaultdict(list)
-    for u, v, r in edges:
-        factor = demand_factors.get(r)
-        if factor is not None and not is_domain(v) and not is_domain(u):
-            children[u].append((v, factor))
-
-    # Relax until demand stops rising.
-    for _ in range(max(len(d) + 20, 50)):
-        changed = False
-        nxt = dict(d)
-        for u, du in list(d.items()):
-            if du <= 0:
-                continue
-            for v, factor in children.get(u, []):
-                cand = factor * du
-                if cand > nxt.get(v, 0.0):
-                    nxt[v] = cand
-                    changed = True
-        d = nxt
-        if not changed:
-            break
-    return dict(d)
+    d_star, _ = demand_closure_with_origins(
+        seed_weights, edges, is_domain, propagation=propagation
+    )
+    return d_star
 
 
 def supply_closure_noisy_or(

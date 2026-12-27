@@ -29,6 +29,9 @@ from jd_agent.graphs.jd_extract.nodes.extract_jd_info.models import (
 from jd_agent.graphs.jd_extract.nodes.extract_jd_info.prepare import (
     build_section_work_items,
 )
+from jd_agent.graphs.jd_extract.nodes.extract_jd_info.publish_skill_expands import (
+    publish_resolved_skill_expands,
+)
 from jd_agent.graphs.jd_extract.state import JdExtractState
 from jd_agent.integrations.supabase import jd_repository as jd_repo
 from jd_agent.integrations.supabase.client import client_from_env
@@ -73,6 +76,13 @@ def prepare_jd_info_sections(
         )
 
     work_items = build_section_work_items(sections, config_rows)
+    logger.info(
+        "prepare_jd_info_sections: jd_id=%s config_rows=%s work_items=%s keys=%s",
+        jd_id,
+        len(config_rows),
+        len(work_items),
+        [item.section_key for item in work_items],
+    )
     return {
         "section_tasks": [item.model_dump(mode="json") for item in work_items],
     }
@@ -83,7 +93,12 @@ def route_section_skill_extraction(
 ) -> Literal["extract_section_skills", "save_jd_skills"]:
     """Skip skill publish when there are no section tasks."""
     if state.get("section_tasks"):
+        logger.info(
+            "route_section_skill_extraction: extract_section_skills tasks=%s",
+            len(state.get("section_tasks") or []),
+        )
         return "extract_section_skills"
+    logger.info("route_section_skill_extraction: skipping skills, no section tasks")
     return "save_jd_skills"
 
 
@@ -98,13 +113,23 @@ def extract_section_skills(
     user_id = _non_empty_str(state.get("user_id"))
     run_id = _run_id_from_config(config)
     refs: list[dict[str, Any]] = []
+    tasks = list(state.get("section_tasks") or [])
+    logger.info(
+        "extract_section_skills: jd_id=%s sections=%s",
+        jd_id,
+        len(tasks),
+    )
 
-    for raw in state.get("section_tasks") or []:
+    for raw in tasks:
         item = (
             raw if isinstance(raw, SectionWorkItem) else SectionWorkItem.model_validate(raw)
         )
         text = item.section_content.strip()
         if not text:
+            logger.info(
+                "extract_section_skills: skipping empty section_key=%s",
+                item.section_key,
+            )
             continue
         emit_progress("thinking", f"Extracting skills from section `{item.section_key}`…")
 
@@ -119,7 +144,17 @@ def extract_section_skills(
             user_id=user_id,
             payload=ExtractSkillsPayload(text=text, context=context),
         )
+        logger.info(
+            "extract_section_skills: publishing extract_skills section_key=%s chars=%s",
+            item.section_key,
+            len(text),
+        )
         publisher.publish(event)
+        logger.info(
+            "extract_section_skills: published extract_skills event_id=%s section_key=%s",
+            event.id,
+            item.section_key,
+        )
         refs.append(
             SectionSkillExtractionRef(
                 section_key=item.section_key,
@@ -127,6 +162,7 @@ def extract_section_skills(
             ).model_dump(mode="json")
         )
 
+    logger.info("extract_section_skills: published %s extract_skills events", len(refs))
     return {"section_skill_extractions": Overwrite(refs)}
 
 
@@ -163,26 +199,50 @@ def summarize_event_status(status: EventStatus) -> str:
     """Summarize an event status for logging."""
     return f"event_id={status.event_id} status={status.status} error={status.error}"
 
+
 def _poll_terminal_statuses(event_ids: list[str]) -> dict[str, EventStatus]:
     """Poll the hub with batched ``get_many`` until every event is terminal."""
     client = EventStatusClient(timeout=_SKILL_EXTRACT_STATUS_HTTP_TIMEOUT_SECONDS)
     deadline = time.monotonic() + _SKILL_EXTRACT_TIMEOUT_SECONDS
     terminal: dict[str, EventStatus] = {}
+    logger.info(
+        "collect_section_skill_results: starting extract_skills poll events=%s",
+        len(event_ids),
+    )
     while True:
         pending = [event_id for event_id in event_ids if event_id not in terminal]
         for start in range(0, len(pending), MAX_STATUS_BATCH):
-            batch = client.get_many(pending[start : start + MAX_STATUS_BATCH])
+            batch_ids = pending[start : start + MAX_STATUS_BATCH]
+            logger.info(
+                "collect_section_skill_results: getting status for %s",
+                batch_ids,
+            )
+            batch = client.get_many(batch_ids)
             for status in batch.events:
+                logger.info(
+                    "collect_section_skill_results: got status for %s with status %s",
+                    status.event_id,
+                    status.status,
+                )
                 logger.debug("extract_skills status=%s", summarize_event_status(status))
                 if status.is_terminal:
                     terminal[status.event_id] = status
         if len(terminal) == len(event_ids):
+            logger.info(
+                "collect_section_skill_results: all %s extract_skills events terminal",
+                len(event_ids),
+            )
             return terminal
         if time.monotonic() >= deadline:
             waiting = [event_id for event_id in event_ids if event_id not in terminal]
             raise TimeoutError(
                 f"extract_skills did not finish in time for events: {', '.join(waiting)}"
             )
+        logger.info(
+            "collect_section_skill_results: waiting on %s events, sleeping %.1fs",
+            len(event_ids) - len(terminal),
+            _SKILL_EXTRACT_POLL_INTERVAL_SECONDS,
+        )
         time.sleep(_SKILL_EXTRACT_POLL_INTERVAL_SECONDS)
 
 
@@ -191,12 +251,16 @@ def collect_section_skill_results(
     state: JdExtractState,
     config: RunnableConfig,
 ) -> dict[str, Any]:
-    """Wait for all published ``extract_skills`` events and map results per section."""
-    _ = config
+    """Wait for ``extract_skills``, map resolved skills, and fire ``skill_expand``."""
     refs = [
         SectionSkillExtractionRef.model_validate(raw)
         for raw in state.get("section_skill_extractions") or []
     ]
+    logger.info(
+        "collect_section_skill_results: jd_id=%s pending_sections=%s",
+        _non_empty_str(state.get("jd_id")),
+        [ref.section_key for ref in refs],
+    )
     statuses = _poll_terminal_statuses(list(dict.fromkeys(ref.event_id for ref in refs)))
 
     results: list[dict[str, Any]] = []
@@ -204,16 +268,34 @@ def collect_section_skill_results(
         status = statuses[ref.event_id]
         if status.status != EventProcessingStatus.SUCCEEDED:
             detail = status.error.message if status.error else status.status
+            logger.warning(
+                "collect_section_skill_results: extract_skills %s for section %s failed: %s",
+                ref.event_id,
+                ref.section_key,
+                detail,
+            )
             raise RuntimeError(
                 f"extract_skills {ref.event_id} for section {ref.section_key!r} failed: "
                 f"{detail}"
             )
         skills = _skills_from_extract_result(status.result_as(ExtractSkillsResult))
+        logger.info(
+            "collect_section_skill_results: section_key=%s resolved_skills=%s names=%s",
+            ref.section_key,
+            len(skills),
+            [skill.get("name") for skill in skills],
+        )
         results.append(
             SectionSkillResult(section_key=ref.section_key, skills=skills).model_dump(
                 mode="json"
             )
         )
+
+    publish_resolved_skill_expands(results, state=state, config=config)
+    logger.info(
+        "collect_section_skill_results: mapped %s sections and published skill_expand",
+        len(results),
+    )
     return {
         "section_skill_results": results,
         "section_skill_extractions": Overwrite([]),
@@ -298,6 +380,15 @@ def initialize_missing_skill_fields(
     _ = config
     importance_index = _sentence_importance_index(state)
     enriched_results: list[dict[str, Any]] = []
+    matched_importance = 0
+    defaulted_importance = 0
+    kept = 0
+    logger.info(
+        "initialize_missing_skill_fields: jd_id=%s sections=%s sentence_index_keys=%s",
+        _non_empty_str(state.get("jd_id")),
+        len(state.get("section_skill_results") or []),
+        list(importance_index),
+    )
     for raw in state.get("section_skill_results") or []:
         result = (
             raw
@@ -323,18 +414,31 @@ def initialize_missing_skill_fields(
                     result.section_key,
                     evidence,
                 )
-                payload["importance"] = matched if matched is not None else 1.0
+                if matched is not None:
+                    payload["importance"] = matched
+                    matched_importance += 1
+                else:
+                    payload["importance"] = 1.0
+                    defaulted_importance += 1
             if "substitutable" not in payload or payload.get("substitutable") is None:
                 payload["substitutable"] = False
             if "min_years" not in payload:
                 payload["min_years"] = None
             skills.append(payload)
+            kept += 1
         enriched_results.append(
             SectionSkillResult(
                 section_key=result.section_key,
                 skills=skills,
             ).model_dump(mode="json")
         )
+    logger.info(
+        "initialize_missing_skill_fields: skills=%s importance_matched=%s "
+        "importance_defaulted=%s",
+        kept,
+        matched_importance,
+        defaulted_importance,
+    )
     return {"section_skill_results": Overwrite(enriched_results)}
 
 
@@ -395,9 +499,19 @@ def save_jd_skills(
         jd_repo.JobDescriptionSkill.model_validate(skill) for skill in combined
     ]
     saved_payloads = [skill.model_dump(mode="json") for skill in saved_skills]
+    resolved_ids = sum(1 for skill in saved_payloads if str(skill.get("id") or "").strip())
+    logger.info(
+        "save_jd_skills: jd_id=%s unique_skills=%s with_id=%s names=%s",
+        jd_id,
+        len(saved_payloads),
+        resolved_ids,
+        [skill.get("name") for skill in saved_payloads],
+    )
+    links = _requires_skill_links(jd_id, saved_payloads)
+    logger.info("save_jd_skills: publishing SKILL_LINKED links=%s", len(links))
     publish_skill_linked_from_state(
         state,
-        links=_requires_skill_links(jd_id, saved_payloads),
+        links=links,
         context={"skills": saved_payloads},
         config=config,
     )

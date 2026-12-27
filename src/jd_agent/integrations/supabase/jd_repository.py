@@ -83,6 +83,7 @@ class JobDescription(BaseModel):
     origin_id: str = ""
     last_updated: str = ""
     skills: list[JobDescriptionSkill] = Field(default_factory=list)
+    skill_demands: Any = Field(default_factory=list)
     extraction_status: JobDescriptionExtractionStatus = "pending"
     company_id: str | None = None
     sections: dict[str, Any] = Field(default_factory=dict)
@@ -139,6 +140,9 @@ def normalize_job_description(row: dict[str, Any]) -> JobDescription:
         origin_id=str(row.get("origin_id") or ""),
         last_updated=str(row.get("last_updated") or _now_iso()),
         skills=_normalize_skills(row.get("skills")),
+        skill_demands=(
+            row.get("skill_demands") if row.get("skill_demands") is not None else []
+        ),
         extraction_status=_normalize_extraction_status(row.get("extraction_status")),
         company_id=(
             str(row["company_id"]) if row.get("company_id") is not None else None

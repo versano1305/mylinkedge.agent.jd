@@ -14,6 +14,7 @@ from langchain_core.runnables import RunnableConfig
 from mylinkedge_agent_tools.postgres import get_postgres_db
 
 from jd_agent.graphs.resume_generate.constants import DEFAULT_TEMPLATE
+from jd_agent.shared.gap_collect_payload import unwrap_gap_collect_document
 from jd_agent.graphs.resume_generate.state import ResumeGenerateState
 from jd_agent.graphs.resume_generate.taxonomy_types import node_type
 from jd_agent.integrations.skills_graph import count_owner_nodes
@@ -43,6 +44,15 @@ def load_session(
     if not user_id:
         raise ValueError(f"user_resume_builder {session_id} has no user_id")
 
+    gap_analysis = get_postgres_db().user_gap_analysis.get_by_user_and_job_description(
+        user_id, jd.id
+    )
+    prior_gaps = (
+        unwrap_gap_collect_document(gap_analysis.gaps)
+        if gap_analysis is not None
+        else None
+    )
+
     person_count = count_owner_nodes(user_id, node_type("Person"))
     if person_count > 1:
         raise ValueError(
@@ -54,6 +64,7 @@ def load_session(
         "session": loaded.session,
         "jd": jd,
         "user_id": user_id,
+        "prior_gaps": prior_gaps,
         "template": dict(DEFAULT_TEMPLATE),
         "generate_status": "generating",
     }

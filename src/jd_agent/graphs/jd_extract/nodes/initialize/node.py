@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -10,6 +11,8 @@ from mylinkedge_agent_tools.langgraph_streaming.annotations import thinking
 from jd_agent.graphs.jd_extract.state import JdExtractState
 from jd_agent.integrations.supabase.jd_repository import URL_ORIGIN_TYPES, JobDescription
 from jd_agent.shared.jd_event_hub import publish_jd_extraction_start_from_state
+
+logger = logging.getLogger(__name__)
 
 _KNOWN_ORIGIN_TYPES = frozenset({"copy_paste"}) | URL_ORIGIN_TYPES
 
@@ -56,8 +59,17 @@ def initialize(
             f"Expected one of: {sorted(_KNOWN_ORIGIN_TYPES)}"
         )
 
+    logger.info(
+        "initialize: jd_id=%s origin_type=%s company=%r title=%r origin_jd_chars=%s",
+        jd_id,
+        origin_type,
+        (jd.company_name or "").strip() or None,
+        (jd.title_name or "").strip() or None,
+        len(origin_jd),
+    )
     publish_state = dict(state)
     publish_state["jd_id"] = jd_id
     publish_state["jd"] = jd
     publish_jd_extraction_start_from_state(publish_state, config)
+    logger.info("initialize: published jd_extraction_start jd_id=%s", jd_id)
     return {"jd": jd, "jd_id": jd_id, "extraction_status": "extracting"}

@@ -24,13 +24,19 @@ MAX_KEYWORDS_PER_GROUP = 8
 N_EXTRA_SKILLS = 6
 MAX_REPAIR_ROUNDS = 2
 HIGHLIGHT_MAX_WORDS = 30
-SUMMARY_MAX_WORDS = 20
+SUMMARY_MAX_WORDS = 15
 BASICS_SUMMARY_MAX_WORDS = 60
 BASICS_SUMMARY_IN_NODE_RETRIES = 1
 HIGHLIGHT_LLM_TEMPERATURE = 0.2
 BASICS_SUMMARY_LLM_TEMPERATURE = 0.2
 # Extra LLM attempts after the first (validation-driven in-node retry).
 HIGHLIGHT_IN_NODE_RETRIES = 1
+# Choices-based highlights: keep this many evidenced skills per role.
+CHOICES_HIGHLIGHT_BUDGET = 5
+# Discounted relevance uses this many highest-relevance target JD skills.
+CHOICES_TARGET_JD_SKILLS = 5
+# Max evidence spans per community choice included in highlight prompts.
+CHOICES_MAX_EVIDENCE_SPANS = 8
 
 DEFAULT_TEMPLATE: dict[str, Any] = {
     "page_budget": 2,
@@ -72,4 +78,7 @@ def trace_constants() -> dict[str, Any]:
         "basics_summary_max_words": BASICS_SUMMARY_MAX_WORDS,
         "basics_summary_in_node_retries": BASICS_SUMMARY_IN_NODE_RETRIES,
         "highlight_in_node_retries": HIGHLIGHT_IN_NODE_RETRIES,
+        "choices_highlight_budget": CHOICES_HIGHLIGHT_BUDGET,
+        "choices_target_jd_skills": CHOICES_TARGET_JD_SKILLS,
+        "choices_max_evidence_spans": CHOICES_MAX_EVIDENCE_SPANS,
     }

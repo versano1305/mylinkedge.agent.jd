@@ -224,7 +224,7 @@ CALL {{
                  END) AS ach_skills
     WITH exp, pos, co, ind, exploc, exp_skills,
          collect(CASE WHEN ach IS NOT NULL
-                      THEN {{node_id: elementId(ach), name: ach.name, desc: ach.desc,
+                      THEN {{node_id: ach.id, name: ach.name, desc: ach.desc,
                              impactValue: ach.impactValue, skills: ach_skills}}
                  END) AS achievements
 
@@ -247,12 +247,12 @@ CALL {{
                  END) AS pach_skills
     WITH exp, pos, co, ind, exploc, exp_skills, achievements, proj, proj_skills,
          collect(CASE WHEN pach IS NOT NULL
-                      THEN {{node_id: elementId(pach), name: pach.name, desc: pach.desc,
+                      THEN {{node_id: pach.id, name: pach.name, desc: pach.desc,
                              impactValue: pach.impactValue, skills: pach_skills}}
                  END) AS proj_achievements
     WITH exp, pos, co, ind, exploc, exp_skills, achievements,
          collect(CASE WHEN proj IS NOT NULL
-                      THEN {{node_id: elementId(proj), name: proj.name,
+                      THEN {{node_id: proj.id, name: proj.name,
                              summary: proj.summary, skills: proj_skills,
                              achievements: proj_achievements}}
                  END) AS projects
@@ -268,13 +268,13 @@ CALL {{
                  END) AS ment_skills
     WITH exp, pos, co, ind, exploc, exp_skills, achievements, projects,
          collect(CASE WHEN ment IS NOT NULL
-                      THEN {{node_id: elementId(ment), summary: ment.summary,
+                      THEN {{node_id: ment.id, summary: ment.summary,
                              count: ment.count, duration: ment.duration,
                              skills: ment_skills}}
                  END) AS mentorships
 
     RETURN collect(CASE WHEN exp IS NOT NULL THEN {{
-        node_id:             elementId(exp),
+        node_id:             exp.id,
         summary:             exp.summary,
         startDate:           exp.startDate,
         endDate:             exp.endDate,
@@ -329,7 +329,7 @@ CALL {{
                  END) AS certificates
 
     RETURN collect(CASE WHEN edu IS NOT NULL THEN {{
-        node_id:          elementId(edu),
+        node_id:          edu.id,
         summary:          edu.summary,
         startDate:        edu.startDate,
         endDate:          edu.endDate,
@@ -398,7 +398,7 @@ CALL {{
                              evidence: r_vsk.evidence}}
                  END) AS vol_skills
     RETURN collect(CASE WHEN vol IS NOT NULL THEN {{
-        node_id:          elementId(vol),
+        node_id:          vol.id,
         summary:          vol.summary,
         startDate:        vol.startDate,
         endDate:          vol.endDate,
@@ -452,7 +452,7 @@ def _exp_instances(exp_row: dict[str, Any]) -> list[Instance]:
 
     Returns the ExperienceEvent first, followed by its Achievement, Project
     (with nested project-level Achievements), and Mentorship sub-instances,
-    each with ``parent_instance_id`` set to the owning node's element id.
+    each with ``parent_instance_id`` set to the owning node's ``id``.
     """
     exp_id = str(exp_row.get("node_id") or "")
     if not exp_id:

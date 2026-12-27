@@ -6,7 +6,7 @@ session and its joined ``job_description``; downstream nodes read from those
 rather than duplicating fields as invoke inputs.
 
 The assembled ``gaps`` document is published via ``JD_GAP_ANALYSIS_DATA`` for a
-consumer to persist on ``user_resume_builder.gaps``. It serves both the gap-review UI
+consumer to persist on ``user_gap_analysis.gaps``. It serves both the gap-review UI
 (``gaps.review``) and the interview (``gaps.interview``). ``meta.fit_if_all_latent`` is the counterfactual fit if
 every latent-zone skill were confirmed; ``review.latent_fit`` mirrors that for
 display.
@@ -16,10 +16,9 @@ from __future__ import annotations
 
 from typing import Any, Literal, TypedDict
 
+from mylinkedge_agent_tools.postgres import UserResumeBuilder
+
 from jd_agent.integrations.supabase.jd_repository import JobDescription
-from jd_agent.integrations.supabase.user_resume_builder_repository import (
-    UserResumeBuilder,
-)
 
 GapCollectStatus = Literal["analyzing", "done", "failed"]
 

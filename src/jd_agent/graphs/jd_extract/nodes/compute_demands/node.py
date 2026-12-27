@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -12,6 +13,8 @@ from jd_agent.integrations.skills_graph._bootstrap import ensure_shared_on_path
 from jd_agent.integrations.supabase.jd_repository import JobDescription
 from jd_agent.shared.demand_seeds import demand_seeds
 from jd_agent.shared.jd_event_hub import publish_jd_extraction_data_from_state
+
+logger = logging.getLogger(__name__)
 
 ensure_shared_on_path()
 
@@ -50,8 +53,18 @@ def compute_demands(
     jd = raw_jd if isinstance(raw_jd, JobDescription) else JobDescription.model_validate(raw_jd)
 
     seeds = demand_seeds(list(jd.skills))
+    logger.info(
+        "compute_demands: jd_id=%s skills=%s seeds=%s",
+        str(state.get("jd_id") or jd.id or "").strip() or None,
+        len(jd.skills),
+        len(seeds),
+    )
     result = GraphAlgorithmsClient().compute_demand(DemandPropagationRequest(seeds=seeds))
     demands = _demands_payload(seeds, result)
+    logger.info(
+        "compute_demands: d_star=%s publishing JD_EXTRACTION_DATA kind=demands",
+        len(result.d_star),
+    )
     publish_jd_extraction_data_from_state(
         state,
         kind="demands",

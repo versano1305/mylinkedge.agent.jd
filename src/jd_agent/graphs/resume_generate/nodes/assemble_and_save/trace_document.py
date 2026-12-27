@@ -24,12 +24,7 @@ from jd_agent.graphs.resume_generate.nodes.assemble_and_save.resume_document imp
 from jd_agent.graphs.resume_generate.state import ResumeGenerateState
 
 
-def _session_gaps_fit(
-    session: UserResumeBuilder | None, key: str = "fit"
-) -> float | None:
-    if session is None:
-        return None
-    gaps = session.gaps
+def _gaps_fit(gaps: dict[str, Any] | None, key: str = "fit") -> float | None:
     if not isinstance(gaps, dict):
         return None
     meta = gaps.get("meta")
@@ -167,19 +162,20 @@ def build_trace_document(state: ResumeGenerateState) -> ResumeTrace:
     interviewed = False
     if isinstance(session, UserResumeBuilder):
         job_description_id = str(session.job_description_id or "")
-        interviewed = bool(session.interviewed)
+        interviewed = bool(session.user_interview_ids)
 
     unresolved = jd_context.get("unresolved")
     if not isinstance(unresolved, list):
         unresolved = []
 
-    session_for_fit = session if isinstance(session, UserResumeBuilder) else None
+    prior_gaps = state.get("prior_gaps")
+    prior_gaps_doc = prior_gaps if isinstance(prior_gaps, dict) else None
     ontology = demand.get("ontology")
     fit = TraceFit(
-        before_interview=_session_gaps_fit(session_for_fit),
+        before_interview=_gaps_fit(prior_gaps_doc),
         profile=_number(demand.get("fit_profile")),
         resume=float(allocation.resume_fit) if allocation.resume_fit else None,
-        before_interview_normalized=_session_gaps_fit(session_for_fit, "fit_normalized"),
+        before_interview_normalized=_gaps_fit(prior_gaps_doc, "fit_normalized"),
         profile_baseline=_number(demand.get("fit_profile_baseline")),
         profile_normalized=_number(demand.get("fit_profile_normalized")),
         resume_baseline=allocation.resume_fit_baseline,
@@ -208,6 +204,11 @@ def build_trace_document(state: ResumeGenerateState) -> ResumeTrace:
     if not isinstance(skills_sources, dict):
         skills_sources = {}
 
+    selection = state.get("skill_evidence_selection")
+    skill_evidence_selection = (
+        dict(selection) if isinstance(selection, dict) else {}
+    )
+
     return ResumeTrace(
         meta=TraceMeta(
             user_id=user_id,
@@ -234,4 +235,5 @@ def build_trace_document(state: ResumeGenerateState) -> ResumeTrace:
         coverage=coverage,
         gap_report=gap_report,
         dropped_lines=dropped_lines,
+        skill_evidence_selection=skill_evidence_selection,
     )

@@ -38,6 +38,7 @@ class ResumeGenerateState(TypedDict, total=False):
     session: UserResumeBuilder
     jd: JobDescription
     user_id: str  # Neo4j ownerId
+    prior_gaps: dict[str, Any]  # Pre-interview gap doc from user_gap_analysis
     template: dict[str, Any]
 
     # WU-02 / WU-03
@@ -45,6 +46,13 @@ class ResumeGenerateState(TypedDict, total=False):
     jd_targets: list[dict[str, Any]]  # resolved non-domain JD skills
     jd_domains: list[dict[str, Any]]  # resolved Domain skills, kept out of demand
     jd_context: dict[str, Any]  # title, company, requirements, unresolved names
+
+    # Temp — JD/user community choices per ExperienceEvent instance id
+    choices_by_instance: dict[str, list[dict[str, Any]]]
+    skill_evidence_selection: dict[str, Any]
+    # Temp — choices-based highlight Send worker (one experience per branch)
+    choices_brief: dict[str, Any]
+    generated_from_choices: Annotated[dict[str, Any], _merge_dicts]
 
     # WU-04
     demand: dict[str, Any]

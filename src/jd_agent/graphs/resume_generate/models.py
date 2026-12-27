@@ -293,6 +293,7 @@ class ResumeTrace(BaseModel):
     coverage: CoverageReport = Field(default_factory=CoverageReport)
     gap_report: list[GapReportEntry] = Field(default_factory=list)
     dropped_lines: list[dict[str, Any]] = Field(default_factory=list)
+    skill_evidence_selection: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def empty(cls, session_meta: dict[str, Any] | None = None) -> ResumeTrace:

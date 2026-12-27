@@ -13,7 +13,9 @@ Flow
    - ``extract_section_skills`` publishes one event-hub ``extract_skills`` event
      per non-empty section and records each id
    - ``collect_section_skill_results`` polls all event ids in batches
-     (``EventStatusClient.get_many``) and maps results per section
+     (``EventStatusClient.get_many``), maps results per section, and publishes
+     one fire-and-forget ``skill_expand`` per unique resolved skill
+     (temporarily sampled to 5 at random)
    - ``initialize_missing_skill_fields`` applies P-1 fallbacks and sentence importance
    - ``save_jd_skills`` merges results and writes ``job_description.skills``
 6. ``compute_demands`` runs ``GraphAlgorithmsClient.compute_demand`` on those

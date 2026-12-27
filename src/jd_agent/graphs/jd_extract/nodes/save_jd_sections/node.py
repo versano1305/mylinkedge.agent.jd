@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
@@ -26,6 +27,8 @@ from jd_agent.graphs.jd_extract.state import JdExtractState
 from jd_agent.integrations.supabase.client import client_from_env
 from jd_agent.integrations.supabase.prompt_config_repository import list_by_type
 from jd_agent.shared.jd_event_hub import publish_jd_extraction_data_from_state
+
+logger = logging.getLogger(__name__)
 
 
 def _parse_section_result(result: Any) -> JDSectionParseResult:
@@ -52,6 +55,7 @@ def save_jd_sections(
     if not jd_text:
         raise ValueError("jd_text is required before save_jd_sections")
 
+    jd_id = str(state.get("jd_id") or "").strip() or None
     client = client_from_env()
     config_rows = list_by_type(client, JD_SECTION_EXTRACTION)
     if not config_rows:
@@ -66,6 +70,13 @@ def save_jd_sections(
     if model_name.startswith("openai:"):
         model_name = model_name.split(":", 1)[1]
     llm_timeout = float(os.getenv("JD_LLM_TIMEOUT_SECONDS", "120"))
+    logger.info(
+        "save_jd_sections: jd_id=%s jd_text_chars=%s config_rows=%s model=%s",
+        jd_id,
+        len(jd_text),
+        len(config_rows),
+        model_name,
+    )
 
     model = ChatOpenAI(
         model=model_name,
@@ -92,12 +103,20 @@ def save_jd_sections(
             config,
         )
     )
+    section_types = [section.section_type for section in parsed.sections]
+    logger.info(
+        "save_jd_sections: parsed sections=%s types=%s jd_id=%s",
+        len(parsed.sections),
+        section_types,
+        jd_id,
+    )
 
     sections = to_supabase_sections(parsed, state)
     jd = state.get("jd")
     updates: dict[str, Any] = {"jd_sections": parsed.model_dump(mode="json")}
     if jd is not None:
         updates["jd"] = jd.model_copy(update={"sections": sections})
+    logger.info("save_jd_sections: publishing JD_EXTRACTION_DATA kind=sections jd_id=%s", jd_id)
     publish_jd_extraction_data_from_state(
         state,
         kind="sections",

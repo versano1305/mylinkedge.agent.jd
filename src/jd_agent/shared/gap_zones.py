@@ -26,12 +26,16 @@ from jd_agent.shared.skill_closures import (
 LATENT_DELTA = 0.35  # s* above this ⇒ structurally implied (high prior).
 PPR_PERCENTILE = 70  # ρ = this percentile of PPR over the demand closure.
 GAP_P = 1  # 1 = linear deficit; 2 punishes large deficits.
-DEFAULT_WEIGHT = 1.0  # must-have; Supabase JD skills carry no preferred flag yet.
+DEFAULT_WEIGHT = 1.0  # listed JD skill with no numeric importance; missing-key fallback.
 
 # Zone identifiers used throughout the stored jsonb.
 ZONE_CONFIRMED = "confirmed"
 ZONE_LATENT = "latent"
 ZONE_TRUE_GAP = "true_gap"
+
+# Theme titles are topic skills. Tools and other types stay in the group
+# and still count toward degree, but they cannot be the label.
+LABEL_SKILL_TYPES = frozenset({"Domain", "Capability", "Knowledge"})
 
 SkillMeta = dict[str, dict[str, str]]
 
@@ -182,25 +186,29 @@ def assign_zone(
     return ZONE_TRUE_GAP, ""
 
 
-def build_themes(
+def build_skill_communities(
+    member_ids: set[str],
     edges: list[Edge],
-    unmet_ids: set[str],
-    zone_of: dict[str, str],
     skill_meta: SkillMeta,
     *,
+    id_prefix: str = "theme",
+    d_star: dict[str, float] | None = None,
     resolution: float = 1.0,
     seed: int = 42,
 ) -> list[dict[str, object]]:
-    """Louvain communities over the unmet (Latent + True gap) subgraph.
+    """Louvain communities over the induced subgraph on ``member_ids``.
 
-    Each theme carries a human label plus a stacked Confirmed/Latent/True-gap
-    bar so the review UI never has to render the graph itself.
+    Each community has ``id``, ``label`` (central member), ``skill_ids``, and
+    ``size``. Isolated members each form a singleton community.
     """
+    if not member_ids:
+        return []
+
     theme_graph = nx.Graph()
     for u, v, _r in edges:
-        if u in unmet_ids and v in unmet_ids:
+        if u in member_ids and v in member_ids:
             theme_graph.add_edge(u, v)
-    for sid in unmet_ids:
+    for sid in member_ids:
         theme_graph.add_node(sid)
 
     if theme_graph.number_of_nodes() == 0:
@@ -209,23 +217,100 @@ def build_themes(
     communities = louvain_communities(
         theme_graph, seed=seed, resolution=resolution
     )
-    themes: list[dict[str, object]] = []
+    result: list[dict[str, object]] = []
     for i, comm in enumerate(sorted(communities, key=len, reverse=True), start=1):
         members = sorted(comm)
-        label = skill_group_label(members, edges, skill_meta)
-        bars = {ZONE_CONFIRMED: 0, ZONE_LATENT: 0, ZONE_TRUE_GAP: 0}
-        for m in members:
-            bars[zone_of.get(m, ZONE_TRUE_GAP)] += 1
-        themes.append(
+        label = central_member_label(members, edges, skill_meta, d_star)
+        result.append(
             {
-                "id": f"theme-{i}",
+                "id": f"{id_prefix}-{i}",
                 "label": label,
                 "size": len(members),
-                "bars": bars,
                 "skill_ids": members,
             }
         )
+    return result
+
+
+def build_themes(
+    edges: list[Edge],
+    unmet_ids: set[str],
+    zone_of: dict[str, str],
+    skill_meta: SkillMeta,
+    *,
+    d_star: dict[str, float] | None = None,
+    resolution: float = 1.0,
+    seed: int = 42,
+) -> list[dict[str, object]]:
+    """Louvain communities over the unmet (Latent + True gap) subgraph.
+
+    Each theme carries a human label plus a stacked Confirmed/Latent/True-gap
+    bar so the review UI never has to render the graph itself. The label is the
+    most central member (see :func:`central_member_label`). ``d_star`` breaks ties.
+    """
+    communities = build_skill_communities(
+        unmet_ids,
+        edges,
+        skill_meta,
+        id_prefix="theme",
+        d_star=d_star,
+        resolution=resolution,
+        seed=seed,
+    )
+    themes: list[dict[str, object]] = []
+    for row in communities:
+        members = list(row.get("skill_ids") or [])
+        bars = {ZONE_CONFIRMED: 0, ZONE_LATENT: 0, ZONE_TRUE_GAP: 0}
+        for m in members:
+            bars[zone_of.get(m, ZONE_TRUE_GAP)] += 1
+        themes.append({**row, "bars": bars})
     return themes
+
+
+def central_member_label(
+    members: list[str],
+    edges: list[Edge],
+    skill_meta: SkillMeta,
+    d_star: dict[str, float] | None = None,
+) -> str:
+    """Name a theme after the member other members connect to.
+
+    Degree counts every relationship type inside the theme, including
+    ``PART_OF``. Direction is ignored, and the same type between a pair counts
+    once, so ``REQUIRES`` and ``USES`` both add. The chosen skill must be a
+    Domain, Capability, or Knowledge; other members still contribute degree.
+    Ties go to the higher ``d_star``, then the display name. Returns ``""``
+    when the theme has no skill of those types.
+    """
+    if not members:
+        return ""
+    comm = set(members)
+    degree: dict[str, int] = {sid: 0 for sid in comm}
+    seen: set[tuple[str, str, str]] = set()
+    for u, v, rel in edges:
+        if not rel or u == v or u not in comm or v not in comm:
+            continue
+        pair = (u, v, rel) if u < v else (v, u, rel)
+        if pair in seen:
+            continue
+        seen.add(pair)
+        degree[u] += 1
+        degree[v] += 1
+    candidates = [
+        sid
+        for sid in comm
+        if skill_meta.get(sid, {}).get("skillType") in LABEL_SKILL_TYPES
+    ]
+    if not candidates:
+        return ""
+    demand = d_star or {}
+
+    def _rank(sid: str) -> tuple[int, float, str, str]:
+        name = skill_meta.get(sid, {}).get("name") or sid
+        return (-degree[sid], -float(demand.get(sid, 0.0)), name, sid)
+
+    chosen = min(candidates, key=_rank)
+    return skill_meta.get(chosen, {}).get("name") or chosen
 
 
 def skill_group_label(

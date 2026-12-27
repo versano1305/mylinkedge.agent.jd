@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "mylinkedge": {
+      "source": { "source": "directory", "path": "/Users/versano/git/mylinkedge.workspace" }
+    }
+  },
+  "enabledPlugins": {
+    "core@mylinkedge": true,
+    "agents@mylinkedge": true
+  },
+  "permissions": {
+    "additionalDirectories": ["../mylinkedge.docs"]
+  }
+}

@@ -6,6 +6,7 @@ https://docs.brightdata.com/api-reference/scrapers/social-media-apis/linkedin-jo
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -71,7 +72,7 @@ class LinkedInJobsScraperClient:
         RuntimeError
             If ``BRIGHTDATA_API_TOKEN`` is not configured.
         LinkedInJobsScraperError
-            On HTTP failure, async/timeout (202), empty dataset, or missing
+            On HTTP failure, snapshot timeout/failure, empty dataset, or missing
             ``job_summary``.
         """
         token = (self._settings.api_token or "").strip()
@@ -108,18 +109,14 @@ class LinkedInJobsScraperClient:
             ) from exc
 
         if response.status_code == 202:
-            snapshot_id = ""
-            try:
-                pending = response.json()
-                if isinstance(pending, dict):
-                    snapshot_id = str(pending.get("snapshot_id") or "").strip()
-            except ValueError:
-                snapshot_id = ""
-            detail = f" snapshot_id={snapshot_id}" if snapshot_id else ""
-            raise LinkedInJobsScraperError(
-                "Bright Data LinkedIn Jobs scrape did not finish synchronously "
-                f"(HTTP 202).{detail}"
+            snapshot_id = self._snapshot_id_from_202(response)
+            poll_interval = self._poll_interval_seconds(response)
+            payload = self._wait_for_snapshot_and_download(
+                token,
+                snapshot_id,
+                poll_interval_seconds=poll_interval,
             )
+            return self._job_posting_from_payload(payload, job_url)
 
         if response.status_code >= 400:
             detail = (response.text or "").strip()[:500]
@@ -134,6 +131,122 @@ class LinkedInJobsScraperClient:
                 "Bright Data LinkedIn Jobs returned non-JSON response."
             ) from exc
 
+        return self._job_posting_from_payload(payload, job_url)
+
+    def _auth_headers(self, token: str) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+        }
+
+    @staticmethod
+    def _snapshot_id_from_202(response: httpx.Response) -> str:
+        try:
+            pending = response.json()
+        except ValueError as exc:
+            raise LinkedInJobsScraperError(
+                "Bright Data LinkedIn Jobs returned HTTP 202 without JSON body."
+            ) from exc
+        if not isinstance(pending, dict):
+            raise LinkedInJobsScraperError(
+                "Bright Data LinkedIn Jobs returned HTTP 202 with unexpected body."
+            )
+        snapshot_id = str(pending.get("snapshot_id") or "").strip()
+        if not snapshot_id:
+            raise LinkedInJobsScraperError(
+                "Bright Data LinkedIn Jobs returned HTTP 202 without snapshot_id."
+            )
+        return snapshot_id
+
+    def _poll_interval_seconds(self, response: httpx.Response) -> float:
+        raw = response.headers.get("retry-after", "").strip()
+        if raw:
+            try:
+                interval = float(raw)
+                if interval > 0:
+                    return interval
+            except ValueError:
+                pass
+        return self._settings.snapshot_poll_interval_seconds
+
+    def _wait_for_snapshot_and_download(
+        self,
+        token: str,
+        snapshot_id: str,
+        *,
+        poll_interval_seconds: float,
+    ) -> Any:
+        base = self._settings.base_url.rstrip("/")
+        headers = self._auth_headers(token)
+        deadline = time.monotonic() + self._settings.snapshot_max_wait_seconds
+        status: str | None = None
+        while time.monotonic() < deadline:
+            try:
+                progress_resp = self._client.get(
+                    f"{base}/datasets/v3/progress/{snapshot_id}",
+                    headers=headers,
+                )
+            except httpx.HTTPError as exc:
+                raise LinkedInJobsScraperError(
+                    f"Bright Data snapshot progress check failed: {exc}"
+                ) from exc
+            if progress_resp.status_code >= 400:
+                detail = (progress_resp.text or "").strip()[:500]
+                raise LinkedInJobsScraperError(
+                    "Bright Data snapshot progress returned HTTP "
+                    f"{progress_resp.status_code}: {detail}"
+                )
+            try:
+                progress = progress_resp.json()
+            except ValueError as exc:
+                raise LinkedInJobsScraperError(
+                    "Bright Data snapshot progress returned non-JSON response."
+                ) from exc
+            if isinstance(progress, dict):
+                status = str(progress.get("status") or "").strip().lower() or None
+            if status == "ready":
+                break
+            if status in ("failed", "canceled"):
+                err = ""
+                if isinstance(progress, dict):
+                    err = str(progress.get("error_message") or "").strip()
+                detail = f" ({err})" if err else ""
+                raise LinkedInJobsScraperError(
+                    f"Bright Data snapshot {snapshot_id} {status}{detail}"
+                )
+            time.sleep(poll_interval_seconds)
+        else:
+            raise LinkedInJobsScraperError(
+                "Bright Data snapshot "
+                f"{snapshot_id} was not ready within "
+                f"{self._settings.snapshot_max_wait_seconds:.0f}s "
+                f"(last status={status or 'unknown'})."
+            )
+
+        try:
+            snapshot_resp = self._client.get(
+                f"{base}/datasets/v3/snapshot/{snapshot_id}",
+                params={"format": "json"},
+                headers=headers,
+            )
+        except httpx.HTTPError as exc:
+            raise LinkedInJobsScraperError(
+                f"Bright Data snapshot download failed: {exc}"
+            ) from exc
+        if snapshot_resp.status_code >= 400:
+            detail = (snapshot_resp.text or "").strip()[:500]
+            raise LinkedInJobsScraperError(
+                "Bright Data snapshot download returned HTTP "
+                f"{snapshot_resp.status_code}: {detail}"
+            )
+        try:
+            return snapshot_resp.json()
+        except ValueError as exc:
+            raise LinkedInJobsScraperError(
+                "Bright Data snapshot download returned non-JSON response."
+            ) from exc
+
+    def _job_posting_from_payload(self, payload: Any, job_url: str) -> JobPosting:
         items = self._as_items(payload)
         if not items:
             raise LinkedInJobsScraperError(

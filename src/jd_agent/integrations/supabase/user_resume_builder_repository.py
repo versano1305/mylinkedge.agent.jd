@@ -1,13 +1,8 @@
 """Repository for public.user_resume_builder (Supabase / PostgREST).
 
-The resume builder is a 5-step machine (job-description → gap-analysis →
-gap-interview → template → generate). Gap collection is **step 2**: this
-repository loads a session together with its joined ``job_description`` row,
-marks the gap-analysis step in progress, and persists the computed ``gaps``
-jsonb while advancing the session to the ``gap-interview`` step.
-
-Status strings mirror ``@mylinkedge/supabase-db`` (``USER_RESUME_BUILDER_STEPS``
-and the ``{step}_in_progress`` convention); keep them in sync with the frontend.
+Lifecycle ``status`` is ``draft`` | ``complete`` | ``failed``. Gap payloads live
+on ``user_gap_analysis``; graphs publish gaps via the event hub for consumers
+to persist there.
 """
 
 from __future__ import annotations
@@ -25,20 +20,16 @@ from jd_agent.integrations.supabase.jd_repository import (
 
 USER_RESUME_BUILDER_TABLE = "user_resume_builder"
 
-# Step vocabulary (must match libs/supabase-db USER_RESUME_BUILDER_STEPS).
-GAP_ANALYSIS_STEP = "gap-analysis"
-GAP_ANALYSIS_IN_PROGRESS = "gap-analysis_in_progress"
-GAP_INTERVIEW_STEP = "gap-interview"
-
-# Nested select that hydrates the joined job_description in one round trip.
 _SESSION_WITH_JD_SELECT = """
 id,
 user_id,
 status,
 job_description_id,
-interviewed,
-gaps,
-gaps_date,
+user_interview_ids,
+resume,
+resume_metadata,
+resume_trace,
+resume_date,
 created_at,
 job_description:job_description_id (
   id,
@@ -49,6 +40,7 @@ job_description:job_description_id (
   origin_id,
   last_updated,
   skills,
+  skill_demands,
   extraction_status,
   company_id,
   sections
@@ -61,11 +53,13 @@ class UserResumeBuilder(BaseModel):
 
     id: str
     user_id: str
-    status: str = GAP_ANALYSIS_STEP
+    status: str = "draft"
     job_description_id: str = ""
-    interviewed: bool = False
-    gaps: Any | None = None
-    gaps_date: str | None = None
+    user_interview_ids: list[str] = Field(default_factory=list)
+    resume: Any | None = None
+    resume_metadata: Any | None = None
+    resume_trace: Any | None = None
+    resume_date: str | None = None
     created_at: str = ""
 
 
@@ -87,31 +81,30 @@ def _raise_on_error(error: Any, *, fallback: str) -> None:
     raise RuntimeError(message)
 
 
-def _row_from_update_response(data: Any, *, session_id: str) -> dict[str, Any]:
-    """Unwrap a PostgREST update ``data`` payload to a single row dict."""
-    if isinstance(data, list):
-        if not data:
-            raise RuntimeError(f"No user_resume_builder row for id={session_id}")
-        data = data[0]
-    if not data:
-        raise RuntimeError(f"No user_resume_builder row for id={session_id}")
-    if not isinstance(data, dict):
-        raise RuntimeError(
-            f"Unexpected user_resume_builder payload for id={session_id}"
-        )
-    return data
+def _normalize_interview_ids(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if isinstance(item, str) and item.strip()]
+
+
+def _normalize_lifecycle_status(value: Any) -> str:
+    if value in ("draft", "complete", "failed"):
+        return str(value)
+    return "draft"
 
 
 def normalize_user_resume_builder(row: dict[str, Any]) -> UserResumeBuilder:
     return UserResumeBuilder(
         id=str(row["id"]),
         user_id=str(row.get("user_id") or ""),
-        status=str(row.get("status") or GAP_ANALYSIS_STEP),
+        status=_normalize_lifecycle_status(row.get("status")),
         job_description_id=str(row.get("job_description_id") or ""),
-        interviewed=bool(row.get("interviewed") or False),
-        gaps=row.get("gaps"),
-        gaps_date=(
-            str(row["gaps_date"]) if row.get("gaps_date") is not None else None
+        user_interview_ids=_normalize_interview_ids(row.get("user_interview_ids")),
+        resume=row.get("resume"),
+        resume_metadata=row.get("resume_metadata"),
+        resume_trace=row.get("resume_trace"),
+        resume_date=(
+            str(row["resume_date"]) if row.get("resume_date") is not None else None
         ),
         created_at=str(row.get("created_at") or _now_iso()),
     )
@@ -179,50 +172,4 @@ def get_session_with_jd(
     return ResumeBuilderSessionWithJd(
         session=normalize_user_resume_builder(data),
         job_description=normalize_job_description(jd_raw),
-    )
-
-
-def _update_status(
-    client: Client, session_id: str, status: str, *, extra: dict[str, Any] | None = None
-) -> UserResumeBuilder:
-    payload: dict[str, Any] = {"status": status}
-    if extra:
-        payload.update(extra)
-    response = (
-        client.table(USER_RESUME_BUILDER_TABLE)
-        .update(payload)
-        .eq("id", session_id)
-        .select("*")
-        .execute()
-    )
-    _raise_on_error(
-        getattr(response, "error", None),
-        fallback=f"Failed to set status={status}",
-    )
-    return normalize_user_resume_builder(
-        _row_from_update_response(response.data, session_id=session_id)
-    )
-
-
-def mark_gap_analysis_in_progress(
-    client: Client, session_id: str
-) -> UserResumeBuilder:
-    """Set ``status = gap-analysis_in_progress`` at the start of the run."""
-    return _update_status(client, session_id, GAP_ANALYSIS_IN_PROGRESS)
-
-
-def save_gaps(
-    client: Client, session_id: str, gaps: dict[str, Any]
-) -> UserResumeBuilder:
-    """Persist the computed gaps jsonb and advance to the gap-interview step.
-
-    Writes ``gaps`` + ``gaps_date`` and moves ``status`` to ``gap-interview``
-    (the next ready step). ``interviewed`` is left untouched — the interview
-    step flips it later.
-    """
-    return _update_status(
-        client,
-        session_id,
-        GAP_INTERVIEW_STEP,
-        extra={"gaps": gaps, "gaps_date": _now_iso()},
     )

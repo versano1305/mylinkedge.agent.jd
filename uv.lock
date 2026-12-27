@@ -1055,6 +1055,7 @@ dependencies = [
     { name = "mylinkedge-agent-tools-langgraph-streaming", extra = ["http", "server"] },
     { name = "mylinkedge-agent-tools-postgres" },
     { name = "mylinkedge-agent-tools-shared" },
+    { name = "mylinkedge-agent-tools-skill-experience" },
     { name = "mylinkedge-agent-tools-skill-matching" },
     { name = "mylinkedge-agent-tools-skills" },
     { name = "mylinkedge-agent-tools-taxonomy" },
@@ -1093,6 +1094,7 @@ requires-dist = [
     { name = "mylinkedge-agent-tools-langgraph-streaming", extras = ["server", "http"], editable = "../mylinkedge.agent.tools/projects/langgraph-streaming" },
     { name = "mylinkedge-agent-tools-postgres", editable = "../mylinkedge.agent.tools/projects/postgres" },
     { name = "mylinkedge-agent-tools-shared", editable = "../mylinkedge.agent.tools/projects/shared" },
+    { name = "mylinkedge-agent-tools-skill-experience", editable = "../mylinkedge.agent.tools/projects/skill-experience" },
     { name = "mylinkedge-agent-tools-skill-matching", editable = "../mylinkedge.agent.tools/projects/skill-matching" },
     { name = "mylinkedge-agent-tools-skills", editable = "../mylinkedge.agent.tools/projects/skills-graph" },
     { name = "mylinkedge-agent-tools-taxonomy", editable = "../mylinkedge.agent.tools/projects/taxonomy-graph" },
@@ -1940,6 +1942,7 @@ source = { editable = "../mylinkedge.agent.tools/projects/graph-algorithms" }
 dependencies = [
     { name = "mylinkedge-agent-tools-shared" },
     { name = "mylinkedge-agent-tools-skills" },
+    { name = "mylinkedge-agent-tools-taxonomy" },
     { name = "networkx" },
     { name = "pydantic" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1950,6 +1953,7 @@ dependencies = [
 requires-dist = [
     { name = "mylinkedge-agent-tools-shared", editable = "../mylinkedge.agent.tools/projects/shared" },
     { name = "mylinkedge-agent-tools-skills", editable = "../mylinkedge.agent.tools/projects/skills-graph" },
+    { name = "mylinkedge-agent-tools-taxonomy", editable = "../mylinkedge.agent.tools/projects/taxonomy-graph" },
     { name = "networkx", specifier = ">=3.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "scipy", specifier = ">=1.11" },
@@ -2053,6 +2057,38 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.0" }]
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8.0.0" },
+    { name = "ruff", specifier = ">=0.8.0" },
+]
+
+[[package]]
+name = "mylinkedge-agent-tools-skill-experience"
+version = "0.1.0"
+source = { editable = "../mylinkedge.agent.tools/projects/skill-experience" }
+dependencies = [
+    { name = "langchain" },
+    { name = "langchain-core" },
+    { name = "langchain-openai" },
+    { name = "mylinkedge-agent-tools-shared" },
+    { name = "mylinkedge-agent-tools-taxonomy" },
+    { name = "neo4j" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "langchain", specifier = ">=1.0" },
+    { name = "langchain-core", specifier = ">=0.3" },
+    { name = "langchain-openai", specifier = ">=0.3" },
+    { name = "mylinkedge-agent-tools-shared", editable = "../mylinkedge.agent.tools/projects/shared" },
+    { name = "mylinkedge-agent-tools-taxonomy", editable = "../mylinkedge.agent.tools/projects/taxonomy-graph" },
+    { name = "neo4j", specifier = ">=5.0" },
+    { name = "pydantic", specifier = ">=2.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "python-dotenv", specifier = ">=1.0" },
     { name = "ruff", specifier = ">=0.8.0" },
 ]
 

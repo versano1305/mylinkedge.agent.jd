@@ -45,8 +45,8 @@ def parse_evidence(raw_json: str | list[Any] | dict[str, Any] | None) -> list[Ev
             raw_conf = 0.0
         result.append(
             EvidenceEntry(
-                evidenceText=str(entry.get("evidenceText") or ""),
-                sourceKind=str(entry.get("sourceKind") or ""),
+                evidenceText=str(entry.get("evidenceText") or entry.get("text") or ""),
+                sourceKind=str(entry.get("sourceKind") or entry.get("source") or ""),
                 confidence=float(raw_conf),
                 relType=str(entry.get("relType") or ""),
                 sourceDocumentId=entry.get("sourceDocumentId"),

@@ -1,8 +1,10 @@
 """Resolve JD skills into weighted demand seeds and summary context.
 
-``importance`` on each stored skill is already a float in ``[0, 1]`` and is
-the demand weight. Missing or non-numeric importance falls back to ``1.0``.
-Domain skills are returned separately so later closures do not seed them.
+Only skills present on ``jd.skills`` with a graph ``id`` are loaded; names are
+not matched against the full ontology. ``importance`` on each stored skill is
+already a float in ``[0, 1]`` and is the demand weight. Missing or non-numeric
+importance falls back to ``1.0``. Domain skills are returned separately so
+later closures do not seed them.
 """
 
 from __future__ import annotations
@@ -15,14 +17,15 @@ from mylinkedge_agent_tools.postgres import JobDescription
 
 from jd_agent.graphs.jd_extract.nodes.save_jd_sections.models import section_entry_text
 from jd_agent.graphs.resume_generate.state import ResumeGenerateState
-from jd_agent.integrations.skills_graph import get_skills_graph
+from jd_agent.integrations.skills_graph import fetch_skills_by_ids
 from jd_agent.shared.skill_closures import DOMAIN_SKILL_TYPE
 
 _REQUIREMENTS_SECTION = "requirements"
+_SKILL_FIELDS = ("id", "name", "skillType")
 
 
 def load_jd_targets(state: ResumeGenerateState, config: RunnableConfig) -> dict[str, Any]:
-    """Resolve JD skills to graph ids and split Domain skills aside."""
+    """Resolve listed JD skill ids to graph rows and split Domain skills aside."""
 
     _ = config
     jd = state.get("jd")
@@ -31,9 +34,7 @@ def load_jd_targets(state: ResumeGenerateState, config: RunnableConfig) -> dict[
     if not jd.skills:
         raise ValueError(f"job_description {jd.id} has no extracted skills; run jd_extract first")
 
-    skill_meta = _skill_meta(get_skills_graph())
-    name_to_id = _name_index(skill_meta)
-    rows, unresolved = _resolve_skills(jd.skills, skill_meta, name_to_id)
+    rows, unresolved = _resolve_skills(jd.skills)
     targets = [row for row in rows if row["skill_type"] != DOMAIN_SKILL_TYPE]
     domains = [row for row in rows if row["skill_type"] == DOMAIN_SKILL_TYPE]
 
@@ -49,27 +50,12 @@ def load_jd_targets(state: ResumeGenerateState, config: RunnableConfig) -> dict[
     }
 
 
-def _skill_meta(graph: Any) -> dict[str, dict[str, str]]:
-    return {
-        nid: {"name": node.name, "skillType": node.skill_type} for nid, node in graph.nodes.items()
-    }
-
-
-def _name_index(skill_meta: dict[str, dict[str, str]]) -> dict[str, str]:
-    index: dict[str, str] = {}
-    for nid, meta in skill_meta.items():
-        norm = (meta.get("name") or "").strip().casefold()
-        if norm:
-            index.setdefault(norm, nid)
-    return index
-
-
 def _resolve_skills(
     skills: list[Any],
-    skill_meta: dict[str, dict[str, str]],
-    name_to_id: dict[str, str],
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    resolved: dict[str, dict[str, Any]] = {}
+    """Map ``jd.skills`` entries to graph-backed rows; drop ids absent from the graph."""
+
+    pending: dict[str, dict[str, Any]] = {}
     order: list[str] = []
     unresolved: list[str] = []
 
@@ -77,39 +63,59 @@ def _resolve_skills(
         raw = skill.model_dump() if hasattr(skill, "model_dump") else dict(skill)
         sid = str(raw.get("id") or "").strip()
         jd_name = str(raw.get("name") or "").strip()
-        if not sid and not jd_name:
-            continue
-
-        rid = sid if sid in skill_meta else name_to_id.get(jd_name.casefold())
-        if not rid:
-            unresolved.append(jd_name or sid)
+        if not sid:
+            if jd_name:
+                unresolved.append(jd_name)
             continue
 
         importance = _importance(raw)
-        existing = resolved.get(rid)
+        existing = pending.get(sid)
         if existing is not None:
             if importance > existing["importance"]:
                 existing["importance"] = importance
                 existing["weight"] = importance
             continue
 
-        meta = skill_meta[rid]
-        graph_name = (meta.get("name") or jd_name).strip()
-        row = {
-            "skill_id": rid,
-            "name": graph_name,
-            "surface_form": _surface_form(raw, jd_name or graph_name),
-            "skill_type": meta.get("skillType") or "",
+        pending[sid] = {
+            "jd_name": jd_name,
+            "surface_form": _surface_form(raw, jd_name),
             "importance": importance,
             "weight": importance,
             "min_years": _min_years(raw),
             "substitutable": _substitutable(raw),
             "evidence_sentence": _evidence_sentence(raw),
         }
-        resolved[rid] = row
-        order.append(rid)
+        order.append(sid)
 
-    return [resolved[rid] for rid in order], unresolved
+    if not order:
+        return [], unresolved
+
+    details = fetch_skills_by_ids(order, fields=_SKILL_FIELDS)
+    resolved: list[dict[str, Any]] = []
+    for sid in order:
+        meta = details.get(sid)
+        if not meta:
+            entry = pending[sid]
+            unresolved.append(entry["jd_name"] or sid)
+            continue
+
+        entry = pending[sid]
+        graph_name = (meta.get("name") or entry["jd_name"]).strip()
+        resolved.append(
+            {
+                "skill_id": sid,
+                "name": graph_name,
+                "surface_form": entry["surface_form"] or graph_name,
+                "skill_type": meta.get("skillType") or "",
+                "importance": entry["importance"],
+                "weight": entry["weight"],
+                "min_years": entry["min_years"],
+                "substitutable": entry["substitutable"],
+                "evidence_sentence": entry["evidence_sentence"],
+            }
+        )
+
+    return resolved, unresolved
 
 
 def _importance(raw: dict[str, Any]) -> float:

@@ -23,15 +23,22 @@ def build_structured_agent(
     temperature: float = 0.2,
 ) -> Any:
     """Create a tool-less agent that returns ``response_format`` as structured output."""
-    model_name = (model or os.getenv("RESUME_LLM_MODEL") or "gpt-4o").strip()
+    model_name = (model or os.getenv("RESUME_LLM_MODEL") or "claude-sonnet-5.6").strip()
     if model_name.startswith("openai:"):
         model_name = model_name.split(":", 1)[1]
+
+    timeout_raw = (os.getenv("RESUME_LLM_TIMEOUT_SECONDS") or "120").strip()
+    try:
+        request_timeout = float(timeout_raw)
+    except ValueError:
+        request_timeout = 120.0
 
     chat = ChatOpenAI(
         model=model_name,
         base_url=os.getenv("LITELLM_API_BASE", "http://localhost:4000/v1"),
         api_key=os.getenv("LITELLM_MASTER_KEY", "sk-local-litellm"),
         temperature=temperature,
+        timeout=request_timeout,
     )
     return create_agent(
         model=chat,

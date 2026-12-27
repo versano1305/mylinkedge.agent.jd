@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Literal
 
@@ -29,6 +30,8 @@ from jd_agent.integrations.supabase.jd_repository import (
     JobDescription,
 )
 from jd_agent.shared.jd_event_hub import publish_jd_extraction_end_from_state
+
+logger = logging.getLogger(__name__)
 
 _COMPANY_LOOKUP_TIMEOUT_SECONDS = 120.0
 _COMPANY_LOOKUP_STATUS_HTTP_TIMEOUT_SECONDS = 30.0
@@ -65,7 +68,17 @@ def route_by_origin_type(
     """Route URL origins through fetch_jd; copy_paste goes to prepare_jd_text."""
     jd = _require_jd(state)
     if jd.origin_type in URL_ORIGIN_TYPES:
+        logger.info(
+            "route_by_origin_type: fetch_jd origin_type=%s jd_id=%s",
+            jd.origin_type,
+            jd.id,
+        )
         return "fetch_jd"
+    logger.info(
+        "route_by_origin_type: prepare_jd_text origin_type=%s jd_id=%s",
+        jd.origin_type,
+        jd.id,
+    )
     return "prepare_jd_text"
 
 
@@ -87,6 +100,7 @@ def fetch_jd(state: JdExtractState) -> dict[str, Any]:
     else:
         source = origin_type.removesuffix("_url") or "linkedin"
 
+    logger.info("fetch_jd: fetching url=%s source=%s jd_id=%s", url, source, jd.id)
     posting = fetch_job_posting_impl(url, source)
 
     updates: dict[str, Any] = {"jd_text": posting.description}
@@ -97,6 +111,14 @@ def fetch_jd(state: JdExtractState) -> dict[str, Any]:
         name_updates["title_name"] = posting.title
     if name_updates:
         updates["jd"] = jd.model_copy(update=name_updates)
+    logger.info(
+        "fetch_jd: fetched chars=%s company=%r title=%r filled=%s jd_id=%s",
+        len(posting.description or ""),
+        posting.company_name,
+        posting.title,
+        list(name_updates),
+        jd.id,
+    )
     return updates
 
 
@@ -131,13 +153,24 @@ def resolve_company(
     publisher = HubPublisher(
         status_client=EventStatusClient(timeout=_COMPANY_LOOKUP_STATUS_HTTP_TIMEOUT_SECONDS),
     )
+    logger.info(
+        "resolve_company: publishing company_lookup name=%r jd_id=%s",
+        company_name,
+        jd_id,
+    )
     publisher.publish(event)
+    logger.info("resolve_company: published company_lookup event_id=%s", event.id)
 
     deadline = time.monotonic() + _COMPANY_LOOKUP_TIMEOUT_SECONDS
     current = publisher.get_status(event.id)
     while current is None or not current.is_terminal:
+        last = current.status if current is not None else "unknown"
+        logger.info(
+            "resolve_company: waiting on %s last_status=%s",
+            event.id,
+            last,
+        )
         if time.monotonic() >= deadline:
-            last = current.status if current is not None else "unknown"
             raise TimeoutError(
                 f"company_lookup {event.id} did not finish in time (last status: {last})"
             )
@@ -146,6 +179,7 @@ def resolve_company(
 
     if current.status != EventProcessingStatus.SUCCEEDED:
         detail = current.error.message if current.error else current.status
+        logger.warning("resolve_company: company_lookup %s failed: %s", event.id, detail)
         raise RuntimeError(f"company_lookup {event.id} failed: {detail}")
 
     result = current.result_as(CompanyLookupResult)
@@ -157,6 +191,11 @@ def resolve_company(
         raise ValueError(
             f"company_lookup resolved {company_name!r} without a company id"
         )
+    logger.info(
+        "resolve_company: resolved company_name=%r company_id=%s",
+        company_name,
+        company_id,
+    )
     return {"company_id": company_id}
 
 
@@ -173,6 +212,12 @@ def mark_done(
 
     skills = [skill.model_dump() for skill in jd.skills]
     sections = dict(jd.sections)
+    logger.info(
+        "mark_done: jd_id=%s skills=%s section_keys=%s",
+        jd_id,
+        len(skills),
+        list(sections),
+    )
     publish_jd_extraction_end_from_state(
         state,
         skills=skills,
@@ -188,4 +233,5 @@ def mark_done(
         },
     )
     emit_finish_interview()
+    logger.info("mark_done: published jd_extraction_end jd_id=%s", jd_id)
     return {"extraction_status": "done"}

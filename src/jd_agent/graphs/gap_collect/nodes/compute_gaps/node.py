@@ -41,7 +41,7 @@ from jd_agent.shared.gap_zones import (
     personalized_pagerank,
 )
 from jd_agent.shared.skill_closures import (
-    demand_closure,
+    demand_closure_with_origins,
     make_is_domain,
     scc_warn,
     supply_closure_noisy_or,
@@ -107,7 +107,7 @@ def compute_gaps_node(
 
     # Listed skills seed demand at their JD weight; zero-weight skills drop out.
     d_seed = demand_seeds(resolved)
-    d_star = demand_closure(d_seed, edges, is_domain)
+    d_star, demand_origin = demand_closure_with_origins(d_seed, edges, is_domain)
 
     s_seed = {sid: 1.0 for sid in evidence_in_graph}
     if not s_seed and held_ids:
@@ -115,10 +115,13 @@ def compute_gaps_node(
     fanout = supply_fanout(edges, is_domain)
     s_star = supply_closure_noisy_or(s_seed, edges, is_domain, fanout=fanout)
 
-    # Closure-only skills (prerequisites and tools) are not on the JD: weight 1.0.
+    # Listed skills: JD weight. Closure-only skills inherit the winning seed's weight.
     weights = {row["id"]: float(row["weight"]) for row in resolved}
     for sid in d_star:
-        weights.setdefault(sid, DEFAULT_WEIGHT)
+        if sid in listed_ids:
+            continue
+        origin_seed = demand_origin.get(sid, sid)
+        weights[sid] = float(d_seed.get(origin_seed, DEFAULT_WEIGHT))
 
     gaps_map, fit = compute_gaps(d_star, s_star, weights)
     supply_edges = prune_supply_edges(edges, d_star, is_domain)
@@ -169,7 +172,7 @@ def compute_gaps_node(
         )
 
     unmet_ids = {sid for sid, z in zone_of.items() if z in _UNMET_ZONES}
-    themes = build_themes(edges, unmet_ids, zone_of, skill_meta)
+    themes = build_themes(edges, unmet_ids, zone_of, skill_meta, d_star=d_star)
     theme_of = {
         sid: str(theme["id"])
         for theme in themes
