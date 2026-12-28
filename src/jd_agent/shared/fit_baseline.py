@@ -9,7 +9,7 @@ against the same demand closure on the same graph. The normalized fit is
     fit_normalized = max(0, (fit - baseline) / (1 - baseline))
 
 i.e. the share of the headroom above chance the profile actually earns. See
-``docs/fit_normalization.md``.
+``mylinkedge.docs/architecture/fit-normalization.md``.
 """
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ LangGraph project for job-description extraction. Graphs, nodes, and tools are s
 | `gap_collect` | Compute JD/user skill gaps; publish for persistence on `user_gap_analysis` |
 
 Fit scores in `gap_collect` and `resume_generate` are normalized against Skill-ontology
-growth; see [`docs/fit_normalization.md`](docs/fit_normalization.md).
+growth; see [Fit normalization](../mylinkedge.docs/architecture/fit-normalization.md).
 
 Studio input for `gap_collect`:
 

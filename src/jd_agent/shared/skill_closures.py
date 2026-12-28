@@ -15,7 +15,7 @@ the taxonomy via :func:`get_skill_propagation`; callers that need offline
 testing should mock that function.
 
 Supply is damped against ontology density so that adding edges does not
-inflate mastery on its own (see ``docs/fit_normalization.md``):
+inflate mastery on its own (see ``mylinkedge.docs/architecture/fit-normalization.md``):
 
 * **Fan-out scaling** — an arc's α is scaled by
   ``min(1, (SUPPLY_FANOUT_REF / fanout) ** SUPPLY_FANOUT_BETA)``, where

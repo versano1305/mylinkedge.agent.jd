@@ -57,7 +57,7 @@ Understanding the per-skill fields helps interpret the output:
   user-facing score is chance-corrected against degree-matched random profiles
   of the same size on the same graph:
   `fit_normalized = max(0, (fit − fit_baseline) / (1 − fit_baseline))`.
-  See [`docs/fit_normalization.md`](../../../../docs/fit_normalization.md).
+  See [Fit normalization](../../../../../mylinkedge.docs/architecture/fit-normalization.md).
 6. **Three zones** — Each demand-closure skill is labeled for product UX:
 
   | Zone        | Meaning                                                                                                                                      |

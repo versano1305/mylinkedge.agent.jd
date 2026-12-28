@@ -23,4 +23,4 @@ Check that `tests/` contains unit tests before relying on it. `make test` also r
 
 - `mylinkedge-agent-tools*` packages come from the sibling `../mylinkedge.agent.tools` checkout. Changes there take effect here at once.
 - Closure math also exists in that repo's `graph-algorithms` package. Keep the two in step.
-- Read `docs/fit_normalization.md` before changing fit, zones or closures.
+- Read `../mylinkedge.docs/architecture/fit-normalization.md` before changing fit, zones or closures.
