@@ -25,6 +25,7 @@ dependencies = [
     "scipy>=1.11",
     "mylinkedge-agent-tools-event-hub>=0.2.0",
     "mylinkedge-agent-tools-langgraph-streaming[server,http]>=0.3.0",
+    "mylinkedge-agent-tools-observability>=0.1.0",
     "mylinkedge-agent-tools-postgres>=0.1.0",
     "protobuf>=7.35.1",
     "grpcio>=1.84.0",
@@ -93,6 +94,7 @@ en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/dow
 mylinkedge-agent-tools-event-hub = { path = "../mylinkedge.agent.tools/projects/event-hub", editable = true }
 mylinkedge-agent-tools-global-lookup = { path = "../mylinkedge.agent.tools/projects/global-lookup", editable = true }
 mylinkedge-agent-tools-langgraph-streaming = { path = "../mylinkedge.agent.tools/projects/langgraph-streaming", editable = true }
+mylinkedge-agent-tools-observability = { path = "../mylinkedge.agent.tools/projects/observability", editable = true }
 mylinkedge-agent-tools-postgres = { path = "../mylinkedge.agent.tools/projects/postgres", editable = true }
 mylinkedge-agent-tools-shared = { path = "../mylinkedge.agent.tools/projects/shared", editable = true }
 mylinkedge-agent-tools-skill-experience = { path = "../mylinkedge.agent.tools/projects/skill-experience", editable = true }
@@ -105,6 +107,7 @@ mylinkedge-agent-tools-taxonomy = { path = "../mylinkedge.agent.tools/projects/t
 # mylinkedge-agent-tools-event-hub = { index = "codeartifact" }
 # mylinkedge-agent-tools-global-lookup = { index = "codeartifact" }
 # mylinkedge-agent-tools-langgraph-streaming = { index = "codeartifact" }
+# mylinkedge-agent-tools-observability = { index = "codeartifact" }
 # mylinkedge-agent-tools-postgres = { index = "codeartifact" }
 # mylinkedge-agent-tools-shared = { index = "codeartifact" }
 # mylinkedge-agent-tools-skill-experience = { index = "codeartifact" }

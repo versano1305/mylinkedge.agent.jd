@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from typing import Any
 
 from mylinkedge_agent_tools.event_hub import (
@@ -26,8 +27,14 @@ from jd_agent.container.queued_inputs import (
     resume_generate_input,
     thread_id_for,
 )
+from jd_agent.shared.jd_event_hub import publish_jd_extraction_error
 
 logger = logging.getLogger(__name__)
+
+
+def _is_last_attempt(ctx: EventMessageContext) -> bool:
+    max_receives = int(os.getenv("SQS_MAX_RECEIVE_COUNT", "5"))
+    return int(ctx.attributes["ApproximateReceiveCount"]) >= max_receives
 
 
 class AgentJdQueuedHandlers:
@@ -39,8 +46,20 @@ class AgentJdQueuedHandlers:
     async def handle_jd_extraction(
         self, event: JdExtractionQueued, ctx: EventMessageContext
     ) -> None:
-        _ = ctx
-        await self._run(JD_EXTRACT_GRAPH, jd_extraction_input(event), event)
+        graph_input = jd_extraction_input(event)
+        try:
+            await self._run(JD_EXTRACT_GRAPH, graph_input, event)
+        except HandlerRetryError as exc:
+            # Earlier attempts may still succeed, so only the last one is a failed run.
+            if _is_last_attempt(ctx):
+                await asyncio.to_thread(
+                    publish_jd_extraction_error,
+                    job_description_id=graph_input["jd_id"],
+                    error=exc.__cause__ or exc,
+                    job_id=event.payload.job_id,
+                    run_id=thread_id_for(event),
+                )
+            raise
 
     @on(JdGapAnalysisQueued)
     async def handle_gap_analysis(

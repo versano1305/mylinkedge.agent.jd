@@ -73,6 +73,17 @@ Each graph publishes lifecycle start/end (and data where applicable), e.g.
 ``resume_generate``, via ``mylinkedge_agent_tools.event_hub``.
 Set `JD_LIFECYCLE_EVENTS_ENABLED=0` to disable publishing.
 
+When a `jd_extract` run fails, the host publishes one `JD_EXTRACTION_ERROR` with a short
+`reason`, and the backend marks the job description `failed`:
+
+- **HTTP and gRPC:** on each failed run. A cancelled run (client disconnect) is not reported.
+- **SQS:** only on the last delivery, because earlier ones are retried and may succeed. Set
+  `SQS_MAX_RECEIVE_COUNT` (default 5) to the queue's `maxReceiveCount`.
+
+The event has no `user_id`: with one, the backend also deletes that user's resume-builder
+sessions for the job. Studio does not publish it, and `gap_collect` and `resume_generate`
+publish no error event yet.
+
 Queue URLs and the dead-letter queue are in `skills.ai.ioc/localstack` (`stack-outputs.env` after deploy). Set `SQS_QUEUE_URL_PREFIX`, `SQS_QUEUE_NAME`, and `AWS_ENDPOINT_URL` (see `.env.example`), then:
 
 ```bash

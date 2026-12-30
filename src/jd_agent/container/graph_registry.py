@@ -10,6 +10,7 @@ from mylinkedge_agent_tools.langgraph_streaming.grpc.registry import (
     GraphSpec,
 )
 
+from jd_agent.container.jd_extract_failure import JdExtractFailurePublisher
 from jd_agent.container.queued_inputs import (
     GAP_COLLECT_GRAPH,
     JD_EXTRACT_GRAPH,
@@ -64,7 +65,7 @@ def build_graph_registry() -> GraphRegistry:
         JD_EXTRACT_GRAPH: jd_extract_builder.compile(
             checkpointer=checkpointer,
             name="jd-extract",
-        ),
+        ).with_config(callbacks=[JdExtractFailurePublisher()]),
         GAP_COLLECT_GRAPH: gap_collect_builder.compile(
             checkpointer=checkpointer,
             name="gap-collect",

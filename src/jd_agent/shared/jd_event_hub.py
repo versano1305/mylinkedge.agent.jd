@@ -18,6 +18,8 @@ from mylinkedge_agent_tools.event_hub.lifecycle import (
     JdExtractionDataPayload,
     JdExtractionEnd,
     JdExtractionEndPayload,
+    JdExtractionError,
+    JdExtractionErrorPayload,
     JdExtractionStart,
     JdExtractionStartPayload,
     JdGapAnalysisData,
@@ -43,6 +45,8 @@ from jd_agent.integrations.supabase.jd_repository import (
     JobDescription,
     JobDescriptionSkill,
 )
+
+_MAX_REASON_CHARS = 300
 
 
 def _lifecycle_publish_enabled() -> bool:
@@ -121,6 +125,33 @@ def publish_jd_extraction_end(
                 run_id=_non_empty_str(run_id),
                 skills=list(skills or []),
                 sections=dict(sections or {}),
+            ),
+        )
+    )
+
+
+def publish_jd_extraction_error(
+    *,
+    job_description_id: str,
+    error: Exception,
+    job_id: str | None = None,
+    run_id: str | None = None,
+) -> None:
+    """Publish ``jd_extraction_error`` for a failed run.
+
+    ``user_id`` is left out on purpose: with it, the backend also deletes that
+    user's resume-builder sessions for the job.
+    """
+    if not _lifecycle_publish_enabled():
+        return
+    HubPublisher().publish(
+        JdExtractionError(
+            initiator=GraphId.JD_EXTRACT,
+            payload=JdExtractionErrorPayload(
+                job_id=job_id or job_description_id,
+                job_description_id=job_description_id,
+                run_id=run_id,
+                reason=f"{type(error).__name__}: {error}"[:_MAX_REASON_CHARS],
             ),
         )
     )
