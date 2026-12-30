@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from jd_agent.graphs.jd_extract.state import JdExtractState
 from jd_agent.shared.structured_llm import build_structured_agent, invoke_structured_agent
 
-# gpt-4o-mini gave different labels for the same posting from run to run.
+# gpt-5.4-mini gave different labels for the same posting from run to run.
 DEFAULT_MODEL = "gpt-5.4"
 
 SkillLevel = Literal["required", "responsibility", "preferred", "supporting", "background"]

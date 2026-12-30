@@ -66,7 +66,7 @@ def save_jd_sections(
     system_prompt = build_system_prompt(config_rows)
     user_message = build_user_message(jd_text, config_rows)
 
-    model_name = os.getenv("JD_LLM_MODEL", "gpt-4o-mini").strip()
+    model_name = os.getenv("JD_LLM_MODEL", "gpt-5.4-mini").strip()
     if model_name.startswith("openai:"):
         model_name = model_name.split(":", 1)[1]
     llm_timeout = float(os.getenv("JD_LLM_TIMEOUT_SECONDS", "120"))
