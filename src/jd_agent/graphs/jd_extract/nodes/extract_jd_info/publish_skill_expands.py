@@ -137,7 +137,6 @@ def publish_resolved_skill_expands(
     for event in to_publish:
         anchor = event.payload.anchor
         try:
-            logger.info("publishing skill_expand: %s", event)
             publisher.publish(event)
         except Exception:
             logger.exception(

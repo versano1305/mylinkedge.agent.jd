@@ -16,12 +16,16 @@ Flow
      (``EventStatusClient.get_many``), maps results per section, and publishes
      one fire-and-forget ``skill_expand`` per unique resolved skill
      (temporarily sampled to 5 at random)
-   - ``initialize_missing_skill_fields`` applies P-1 fallbacks and sentence importance
-   - ``save_jd_skills`` merges results and writes ``job_description.skills``
+   - ``weigh_skills`` labels each skill mention and maps the label to ``importance``
+     and ``substitutable``
+   - ``save_jd_skills`` keeps the strongest mention of each skill and writes
+     ``job_description.skills``
 6. ``compute_demands`` runs ``GraphAlgorithmsClient.compute_demand`` on those
    skills and publishes ``JD_EXTRACTION_DATA`` with kind ``demands``.
 7. ``resolve_company`` publishes ``COMPANY_LOOKUP``; ``company_id`` is resolved downstream.
 8. ``mark_done`` publishes ``JD_EXTRACTION_END`` and streams finish events.
+
+If a node fails, the container host publishes ``JD_EXTRACTION_ERROR``, not the graph.
 
 See ``docs/jd_extract_graph_plan.md`` for the agreed design and mocked
 boundaries.
@@ -37,7 +41,6 @@ from jd_agent.graphs.jd_extract.nodes import (
     extract_section_skills,
     fetch_jd,
     initialize,
-    initialize_missing_skill_fields,
     mark_done,
     prepare_jd_info_sections,
     prepare_jd_text,
@@ -46,6 +49,7 @@ from jd_agent.graphs.jd_extract.nodes import (
     route_section_skill_extraction,
     save_jd_sections,
     save_jd_skills,
+    weigh_skills,
 )
 from jd_agent.graphs.jd_extract.state import JdExtractState
 
@@ -58,7 +62,7 @@ builder.add_node("save_jd_sections", save_jd_sections)
 builder.add_node("prepare_jd_info_sections", prepare_jd_info_sections)
 builder.add_node("extract_section_skills", extract_section_skills)
 builder.add_node("collect_section_skill_results", collect_section_skill_results)
-builder.add_node("initialize_missing_skill_fields", initialize_missing_skill_fields)
+builder.add_node("weigh_skills", weigh_skills)
 builder.add_node("save_jd_skills", save_jd_skills)
 builder.add_node("compute_demands", compute_demands)
 builder.add_node("resolve_company", resolve_company)
@@ -82,8 +86,8 @@ builder.add_conditional_edges(
     ["extract_section_skills", "save_jd_skills"],
 )
 builder.add_edge("extract_section_skills", "collect_section_skill_results")
-builder.add_edge("collect_section_skill_results", "initialize_missing_skill_fields")
-builder.add_edge("initialize_missing_skill_fields", "save_jd_skills")
+builder.add_edge("collect_section_skill_results", "weigh_skills")
+builder.add_edge("weigh_skills", "save_jd_skills")
 builder.add_edge("save_jd_skills", "compute_demands")
 builder.add_edge("compute_demands", "resolve_company")
 builder.add_edge("resolve_company", "mark_done")

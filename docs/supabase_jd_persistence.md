@@ -13,7 +13,7 @@
 | `skills` | Extracted skills jsonb |
 | `extraction_status` | `pending` → `extracting` → `done` / `failed` |
 | `company_id` | Resolved company record id |
-| `sections` | Structured JD sections jsonb: `title`, plus `canonical` (the full parse). Flat `description` / `requirements` / `responsibilities` / `location` are not stored; project them with `legacy_sections` |
+| `sections` | Structured JD sections jsonb: `title`, plus `canonical` (the full parse). Flat `description` / `requirements` / `responsibilities` / `location` are not stored |
 | `last_updated` | Touched on every agent write |
 
 **Dropped (legacy):** `data` (base64 text), `origin`, `company`, `title`.
@@ -33,11 +33,11 @@ Migration `202609150001_agent_prompt_config.sql` in `mylinkedge.fullstack`.
 |--------|-----|
 | `type` | Process grouping key (e.g. `jd_section_extraction`) |
 | `key` | Record key within the type; for section rows this is also `section_type` |
-| `data` | jsonb payload (headings, templates, rules, `legacy_target`, …) |
+| `data` | jsonb payload (section metadata or a prompt `template`) |
 | `sort_order` | Emission / display order |
 | `enabled` | Soft disable without delete |
 
-Seeded for `jd_section_extraction`: five section rows plus `system_prompt`, `parse_rules`, and `user_prompt`. The agent reads via `prompt_config_repository.list_by_type`; it does not write config at runtime.
+Seeded for `jd_section_extraction`: five section rows plus `system_prompt` and `user_prompt`. The templates are used as written; an enabled section row only decides that skills are extracted from that section. The agent reads via `prompt_config_repository.list_by_type`; it does not write config at runtime.
 
 RLS: authenticated SELECT.
 
@@ -62,17 +62,7 @@ Client factory: `jd_agent.integrations.supabase.create_supabase_client` / `clien
 
 ## Failure status
 
-On any uncaught graph error, the invoke wrapper should call:
-
-```python
-from jd_agent.integrations.supabase import client_from_env, mark_failed
-
-try:
-    await graph.ainvoke({"jd_id": jd_id})
-except Exception:
-    mark_failed(client_from_env(), jd_id)
-    raise
-```
+The agent does not write `failed` itself. The container host publishes `jd_extraction_error`, and the backend sets the status. See [Container](../README.md#container).
 
 ## Fullstack handoff (candidate app)
 

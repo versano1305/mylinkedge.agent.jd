@@ -8,12 +8,10 @@ from pydantic import BaseModel, Field
 
 
 class SectionWorkItem(BaseModel):
-    """One section paired with its ``agent_prompt_config`` row."""
+    """Text of one JD section to extract skills from."""
 
     section_key: str
     section_content: str
-    prompt_config: dict[str, Any] = Field(default_factory=dict)
-    sort_order: int = 0
 
 
 class SectionSkillResult(BaseModel):

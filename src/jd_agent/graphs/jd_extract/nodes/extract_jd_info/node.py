@@ -179,7 +179,7 @@ def _skills_from_extract_result(result: ExtractSkillsResult | None) -> list[dict
         surface = (
             (node.query.surface_form or node.query.name or name).strip() or name
         )
-        evidence_sentence = (node.query.properties.get("evidence_sentence") or "").strip() or None
+        evidence_sentence = (node.query.properties.get("evidence_sentence") or "").strip()
         aliases = node.query.properties.get("aliases") or []
         candidate_ids = node.query.properties.get("candidate_ids") or []
         skills.append(
@@ -302,146 +302,6 @@ def collect_section_skill_results(
     }
 
 
-def _is_missing(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
-
-
-def _section_sentences_source(state: JdExtractState) -> list[dict[str, Any]] | None:
-    """Canonical section list from ``jd_sections`` or ``jd.sections``."""
-    jd_sections = state.get("jd_sections")
-    if isinstance(jd_sections, dict):
-        raw = jd_sections.get("sections")
-        if isinstance(raw, list):
-            return [entry for entry in raw if isinstance(entry, dict)]
-    jd = state.get("jd")
-    if jd is not None:
-        sections = getattr(jd, "sections", None) or {}
-        if isinstance(sections, dict):
-            canonical = sections.get("canonical")
-            if isinstance(canonical, dict):
-                raw = canonical.get("sections")
-                if isinstance(raw, list):
-                    return [entry for entry in raw if isinstance(entry, dict)]
-    return None
-
-
-def _sentence_importance_index(
-    state: JdExtractState,
-) -> dict[str, dict[str, float]]:
-    """Map ``section_type`` → sentence ``text`` → ``importance``."""
-    entries = _section_sentences_source(state)
-    if not entries:
-        return {}
-    index: dict[str, dict[str, float]] = {}
-    for entry in entries:
-        section_type = str(entry.get("section_type") or "").strip()
-        if not section_type:
-            continue
-        raw_sentences = entry.get("sentences")
-        if not isinstance(raw_sentences, list):
-            continue
-        by_text: dict[str, float] = {}
-        for item in raw_sentences:
-            if not isinstance(item, dict):
-                continue
-            text = str(item.get("text") or "").strip()
-            if not text:
-                continue
-            importance = item.get("importance")
-            if not isinstance(importance, (int, float)):
-                continue
-            by_text[text] = float(importance)
-        if by_text:
-            index[section_type] = by_text
-    return index
-
-
-def _importance_from_section_sentence(
-    index: dict[str, dict[str, float]],
-    section_key: str,
-    evidence_sentence: str,
-) -> float | None:
-    """Look up importance for an evidence sentence within one section."""
-    evidence = evidence_sentence.strip()
-    if not evidence:
-        return None
-    by_text = index.get(section_key)
-    if not by_text:
-        return None
-    return by_text.get(evidence)
-
-
-@thinking("Enriching extracted skills…")
-def initialize_missing_skill_fields(
-    state: JdExtractState,
-    config: RunnableConfig,
-) -> dict[str, Any]:
-    """Apply P-1 fallback enrichment; missing importance comes from section sentences."""
-    _ = config
-    importance_index = _sentence_importance_index(state)
-    enriched_results: list[dict[str, Any]] = []
-    matched_importance = 0
-    defaulted_importance = 0
-    kept = 0
-    logger.info(
-        "initialize_missing_skill_fields: jd_id=%s sections=%s sentence_index_keys=%s",
-        _non_empty_str(state.get("jd_id")),
-        len(state.get("section_skill_results") or []),
-        list(importance_index),
-    )
-    for raw in state.get("section_skill_results") or []:
-        result = (
-            raw
-            if isinstance(raw, SectionSkillResult)
-            else SectionSkillResult.model_validate(raw)
-        )
-        skills: list[dict[str, Any]] = []
-        for skill in result.skills:
-            if not isinstance(skill, dict):
-                continue
-            payload = dict(skill)
-            name = str(payload.get("name") or "").strip()
-            if not name:
-                continue
-            if _is_missing(payload.get("surface_form")):
-                payload["surface_form"] = name
-            if _is_missing(payload.get("evidence_sentence")):
-                payload["evidence_sentence"] = ""
-            if _is_missing(payload.get("importance")):
-                evidence = str(payload.get("evidence_sentence") or "")
-                matched = _importance_from_section_sentence(
-                    importance_index,
-                    result.section_key,
-                    evidence,
-                )
-                if matched is not None:
-                    payload["importance"] = matched
-                    matched_importance += 1
-                else:
-                    payload["importance"] = 1.0
-                    defaulted_importance += 1
-            if "substitutable" not in payload or payload.get("substitutable") is None:
-                payload["substitutable"] = False
-            if "min_years" not in payload:
-                payload["min_years"] = None
-            skills.append(payload)
-            kept += 1
-        enriched_results.append(
-            SectionSkillResult(
-                section_key=result.section_key,
-                skills=skills,
-            ).model_dump(mode="json")
-        )
-    logger.info(
-        "initialize_missing_skill_fields: skills=%s importance_matched=%s "
-        "importance_defaulted=%s",
-        kept,
-        matched_importance,
-        defaulted_importance,
-    )
-    return {"section_skill_results": Overwrite(enriched_results)}
-
-
 def _requires_skill_links(
     jd_id: str,
     skills: list[dict[str, Any]],
@@ -470,13 +330,12 @@ def save_jd_skills(
     state: JdExtractState,
     config: RunnableConfig,
 ) -> dict[str, Any]:
-    """Merge mapped section skills and publish ``SKILL_LINKED``."""
+    """Keep each skill's strongest mention and publish ``SKILL_LINKED``."""
     jd_id = str(state.get("jd_id") or "").strip()
     if not jd_id:
         raise ValueError("jd_id is required before save_jd_skills")
 
-    combined: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    strongest: dict[str, dict[str, Any]] = {}
     for raw in state.get("section_skill_results") or []:
         result = (
             raw
@@ -490,13 +349,12 @@ def save_jd_skills(
             if not name:
                 continue
             key = name.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            combined.append(dict(skill))
+            # On a tie the later section wins, so evidence comes from the requirements.
+            if key not in strongest or skill["importance"] >= strongest[key]["importance"]:
+                strongest[key] = dict(skill)
 
     saved_skills = [
-        jd_repo.JobDescriptionSkill.model_validate(skill) for skill in combined
+        jd_repo.JobDescriptionSkill.model_validate(skill) for skill in strongest.values()
     ]
     saved_payloads = [skill.model_dump(mode="json") for skill in saved_skills]
     resolved_ids = sum(1 for skill in saved_payloads if str(skill.get("id") or "").strip())

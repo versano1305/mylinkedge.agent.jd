@@ -10,10 +10,9 @@ from supabase import Client
 AGENT_PROMPT_CONFIG_TABLE = "agent_prompt_config"
 
 # Process-level keys that are not section partitions.
-PROCESS_META_KEYS = frozenset({"system_prompt", "parse_rules", "user_prompt"})
+PROCESS_META_KEYS = frozenset({"system_prompt", "user_prompt"})
 
 JD_SECTION_EXTRACTION = "jd_section_extraction"
-JD_SECTION_SKILL_EXTRACTION = "jd_section_skill_extraction"
 
 
 class PromptConfigRow(BaseModel):
