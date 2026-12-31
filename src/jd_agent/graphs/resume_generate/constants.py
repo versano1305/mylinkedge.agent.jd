@@ -23,14 +23,14 @@ MAX_SKILL_GROUPS = 5
 MAX_KEYWORDS_PER_GROUP = 8
 N_EXTRA_SKILLS = 6
 MAX_REPAIR_ROUNDS = 2
-HIGHLIGHT_MAX_WORDS = 30
+HIGHLIGHT_MAX_WORDS = 25
 SUMMARY_MAX_WORDS = 15
 BASICS_SUMMARY_MAX_WORDS = 60
 BASICS_SUMMARY_IN_NODE_RETRIES = 1
 HIGHLIGHT_LLM_TEMPERATURE = 0.2
 BASICS_SUMMARY_LLM_TEMPERATURE = 0.2
 # Extra LLM attempts after the first (validation-driven in-node retry).
-HIGHLIGHT_IN_NODE_RETRIES = 1
+HIGHLIGHT_IN_NODE_RETRIES = 2
 # Choices-based highlights: keep this many evidence units per role.
 CHOICES_HIGHLIGHT_BUDGET = 8
 # Resume lines shorter than this share one bullet per role.
@@ -38,6 +38,8 @@ STANDALONE_EVIDENCE_MIN_WORDS = 10
 # JD terms offered per bullet. Longer surface forms are JD sentences, not terms.
 CHOICES_TARGET_JD_SKILLS = 4
 JD_TERM_MAX_WORDS = 4
+# JD skill weight that marks a strict requirement.
+REQUIRED_JD_WEIGHT = 1.0
 # Typed skills section: keywords per group.
 MAX_TOOL_KEYWORDS = 18
 MAX_CONCEPT_KEYWORDS = 8
@@ -88,6 +90,7 @@ def trace_constants() -> dict[str, Any]:
         "choices_target_jd_skills": CHOICES_TARGET_JD_SKILLS,
         "standalone_evidence_min_words": STANDALONE_EVIDENCE_MIN_WORDS,
         "jd_term_max_words": JD_TERM_MAX_WORDS,
+        "required_jd_weight": REQUIRED_JD_WEIGHT,
         "max_tool_keywords": MAX_TOOL_KEYWORDS,
         "max_concept_keywords": MAX_CONCEPT_KEYWORDS,
         "choices_max_evidence_spans": CHOICES_MAX_EVIDENCE_SPANS,

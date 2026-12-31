@@ -45,39 +45,29 @@ def generate_for_choices_brief(
     *,
     config: RunnableConfig | None = None,
 ) -> ChoicesHighlightGenerationResult:
-    """Call the LLM with validation-driven in-node retries."""
+    """Call the LLM, retrying on validation errors; keep the attempt with the fewest."""
     agent = _get_agent()
-    validation_errors: list[str] | None = None
-    last_result: ChoicesHighlightGenerationResult | None = None
-    attempts = 1 + HIGHLIGHT_IN_NODE_RETRIES
+    attempts: list[tuple[list[str], ChoicesHighlightGenerationResult]] = []
 
-    for _ in range(attempts):
-        user_message = build_user_message(
-            brief,
-            validation_errors=validation_errors,
-        )
-        last_result = resolve_highlight_skill_ids(
+    for _ in range(1 + HIGHLIGHT_IN_NODE_RETRIES):
+        errors, previous = attempts[-1] if attempts else (None, None)
+        result = resolve_highlight_skill_ids(
             brief,
             invoke_structured_agent(
                 agent,
-                user_message,
+                build_user_message(brief, validation_errors=errors, previous=previous),
                 ChoicesHighlightGenerationResult,
                 config,
             ),
         )
-        validation_errors = validate_generation(brief, last_result)
-        if not validation_errors:
-            return last_result
+        errors = validate_generation(brief, result)
+        if not errors:
+            return result
+        attempts.append((errors, result))
 
-    assert last_result is not None
-    joined = "; ".join(validation_errors or [])
-    error = (
+    errors, best = min(attempts, key=lambda attempt: len(attempt[0]))
+    print(
         f"choices highlight generation failed validation for instance "
-        f"{brief.instance_id}: {joined}"
+        f"{brief.instance_id}: {'; '.join(errors)}"
     )
-    print(error)
-    return last_result
-    # raise ValueError(
-    #     f"choices highlight generation failed validation for instance "
-    #     f"{brief.instance_id}: {joined}"
-    # )
+    return best

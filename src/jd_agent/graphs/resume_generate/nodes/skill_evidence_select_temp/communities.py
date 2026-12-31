@@ -15,6 +15,7 @@ from jd_agent.graphs.resume_generate.constants import (
 from jd_agent.graphs.resume_generate.skill_priority import mentions, skill_type_rank
 from jd_agent.shared.gap_zones import build_skill_communities
 from jd_agent.shared.skill_closures import Edge
+from jd_agent.shared.text_similarity import shared_phrases
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +104,28 @@ def _unit_key(occ: EvidenceOccurrence) -> str:
     return f"text:{occ.evidence_text.casefold()}"
 
 
+def _join_restatements(
+    key_by_text: dict[str, str],
+    spans: list[EvidenceOccurrence],
+    jd_rows: list[dict[str, Any]],
+) -> None:
+    """Move spans that restate a full resume line into that line's unit."""
+    vocabulary = {occ.skill_name for occ in spans} | {row["surface_form"] for row in jd_rows}
+    lines = dict.fromkeys(
+        occ.evidence_text.casefold()
+        for occ in spans
+        if occ.source_kind == "resume"
+        and key_by_text[occ.evidence_text.casefold()].startswith("text:")
+    )
+    for text in key_by_text:
+        for line in lines:
+            if line == text:
+                break  # only earlier lines can absorb a resume line
+            if shared_phrases(text, line, ignore=vocabulary):
+                key_by_text[text] = key_by_text[line]
+                break
+
+
 def build_evidence_units(
     occurrences: list[EvidenceOccurrence],
     experience_id: str,
@@ -118,6 +141,7 @@ def build_evidence_units(
     key_by_text: dict[str, str] = {}
     for occ in sorted(spans, key=lambda o: not o.source_id):
         key_by_text.setdefault(occ.evidence_text.casefold(), _unit_key(occ))
+    _join_restatements(key_by_text, spans, jd_rows)
 
     texts: dict[str, dict[str, str]] = defaultdict(dict)
     skills: dict[str, dict[str, str]] = defaultdict(dict)
@@ -127,7 +151,8 @@ def build_evidence_units(
         key = key_by_text[folded]
         texts[key].setdefault(folded, occ.evidence_text)
         skills[key].setdefault(occ.skill_id, occ.skill_name)
-        source_kinds.setdefault(key, occ.source_kind)
+        if key not in source_kinds or occ.source_kind == "resume":
+            source_kinds[key] = occ.source_kind
 
     units = {
         key: EvidenceUnit(

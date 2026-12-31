@@ -80,6 +80,33 @@ def test_context_joins_related_interview_unit_not_resume_line() -> None:
     ]
 
 
+def test_interview_span_restating_a_resume_line_joins_it() -> None:
+    line = "Designed a 3-tier caching architecture with Redis to cut database load"
+    answer = "after the analysis I designed the new 3 tier caching architecture"
+    units = build_evidence_units(
+        [
+            Occ("caching", answer, "interview", ""),
+            Occ("docker", "we used docker on developer stations", "interview", ""),
+            Occ("redis", line),
+        ],
+        "exp",
+        JD,
+        same_skill,
+    )
+    assert sorted(sorted(u.evidence_texts) for u in units) == [
+        sorted([line, answer]),
+        ["we used docker on developer stations"],
+    ]
+
+
+def test_shared_skill_name_does_not_merge_resume_lines() -> None:
+    first = "Added role based access control to the admin portal for all bank tenants"
+    second = "Audited role based access control in the lending API and closed four gaps"
+    name = "Role Based Access Control"
+    units = build_evidence_units([Occ(name, first), Occ(name, second)], "exp", JD, same_skill)
+    assert [u.evidence_texts for u in units] == [[first], [second]]
+
+
 def test_licensing_is_concrete_first_and_drops_unsupported_terms() -> None:
     [unit] = build_evidence_units(
         [Occ("scaling", "Scaled services on AWS")], "exp", [], same_skill

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from itertools import combinations
 
 from jd_agent.graphs.resume_generate.constants import (
     HIGHLIGHT_MAX_WORDS,
@@ -15,10 +16,12 @@ from jd_agent.graphs.resume_generate.nodes.generate_highlights_from_choices_temp
     CommunityChoice,
 )
 from jd_agent.graphs.resume_generate.nodes.generate_highlights_from_choices_temp.prompts import (
+    required_jd_terms,
     select_target_jd_skills,
 )
-from jd_agent.graphs.resume_generate.skill_priority import mentions_skill
+from jd_agent.graphs.resume_generate.skill_priority import mentions, mentions_skill
 from jd_agent.shared.resume_text import word_count
+from jd_agent.shared.text_similarity import shared_figures, shared_phrases
 
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
@@ -90,7 +93,30 @@ def validate_generation(
     seen_verbs: set[str] = set()
     for index, highlight in enumerate(result.highlights):
         errors.extend(_validate_highlight(brief, highlight, index, seen_verbs))
+    errors.extend(_repeated_facts(brief, result.highlights))
 
+    return errors
+
+
+def _repeated_facts(
+    brief: ChoicesInstanceBrief, highlights: list[ChoicesGeneratedHighlight]
+) -> list[str]:
+    """Bullets of one role that share a figure or phrase. Skill names and JD terms may recur."""
+    vocabulary = [
+        term
+        for choice in brief.choices
+        for term in (*choice.skill_names, *_jd_terms_for_choice(choice))
+    ]
+    errors: list[str] = []
+    for (i, a), (j, b) in combinations(enumerate(highlights), 2):
+        repeated = shared_figures(a.text, b.text) | shared_phrases(
+            a.text, b.text, ignore=vocabulary
+        )
+        if repeated:
+            errors.append(
+                f"highlight[{i}] and highlight[{j}] repeat the same fact {sorted(repeated)}: "
+                "keep it in one and use other evidence in the other"
+            )
     return errors
 
 
@@ -132,6 +158,12 @@ def _validate_highlight(
     for term in highlight.jd_terms_used:
         if term not in allowed_terms:
             errors.append(f"{prefix}: jd term {term!r} not licensed for this choice")
+        elif not mentions(highlight.text, term):
+            errors.append(f"{prefix}: jd term {term!r} is listed but not in the text")
+
+    required = required_jd_terms(choice)
+    if required and not any(mentions(highlight.text, term) for term in required):
+        errors.append(f"{prefix}: use at least one of the job's terms {required}")
 
     evidence = " ".join(choice.evidence_texts)
     known_numbers = set(_NUMBER_RE.findall(evidence))
