@@ -34,6 +34,13 @@ def _edu_sort_key(row: dict[str, Any]) -> tuple[int, int, int, str]:
     return (-end_key[0], -end_key[1], -start_key[0], inst)
 
 
+def _with_scheme(url: str) -> str:
+    """Add https:// to links stored without a scheme; JSON Resume needs full URLs."""
+    if not url or url.startswith(("http://", "https://")):
+        return url
+    return f"https://{url}"
+
+
 def build_basics(
     dossier: dict[str, Any],
     jd_context: dict[str, Any],
@@ -55,7 +62,7 @@ def build_basics(
     profiles: list[JsonResumeProfile] = []
     linkedin = str(dossier.get("linkedin") or "").strip()
     if linkedin:
-        profiles.append(JsonResumeProfile(network="LinkedIn", url=linkedin))
+        profiles.append(JsonResumeProfile(network="LinkedIn", url=_with_scheme(linkedin)))
 
     jd_title = str(jd_context.get("title") or "")
     label_candidates: list[str] = []
@@ -176,7 +183,7 @@ def build_publications(dossier: dict[str, Any]) -> list[JsonResumePublication]:
                 name=name,
                 releaseDate=str(row.get("publishedDate") or "") or None,
                 summary=str(row.get("desc") or "") or None,
-                url=str(row.get("url") or "") or None,
+                url=_with_scheme(str(row.get("url") or "").strip()) or None,
             )
         )
     return items
