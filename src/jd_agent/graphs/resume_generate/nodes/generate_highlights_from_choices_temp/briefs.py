@@ -1,12 +1,12 @@
-"""Build ExperienceEvent briefs from experience-keyed evidence choices."""
+"""Build briefs for jobs, volunteer roles and own projects from instance-keyed evidence choices."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from jd_agent.graphs.resume_generate.models import BriefTense
 from jd_agent.graphs.resume_generate.nodes.allocate.work_instances import (
-    experience_instances,
+    bullet_instances,
+    instance_tense,
 )
 from jd_agent.graphs.resume_generate.nodes.generate_highlights_from_choices_temp.instance_summaries import (
     attach_experience_instance_summaries,
@@ -97,12 +97,11 @@ def build_choices_instance_briefs(
     *,
     user_id: str = "",
 ) -> dict[str, ChoicesInstanceBrief]:
-    """One brief per experience from pre-ranked community choices."""
+    """One brief per entry from pre-ranked community choices."""
 
     briefs: dict[str, ChoicesInstanceBrief] = {}
-    for inst in experience_instances(dossier):
+    for inst in bullet_instances(dossier):
         choices = choices_for_experience(inst.instance_id, choices_by_instance)
-        tense: BriefTense = "present" if inst.end is None else "past"
         briefs[inst.instance_id] = ChoicesInstanceBrief(
             instance_id=inst.instance_id,
             company=inst.company,
@@ -115,7 +114,7 @@ def build_choices_instance_briefs(
             industry=inst.industry,
             company_description=inst.company_description,
             budget=len(choices),
-            tense=tense,
+            tense=instance_tense(inst),
             choices=choices,
         )
     return attach_experience_instance_summaries(briefs, user_id)

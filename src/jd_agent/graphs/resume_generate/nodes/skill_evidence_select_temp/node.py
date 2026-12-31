@@ -1,6 +1,6 @@
 """Temporary node — evidence selection for resume bullets.
 
-Splits each experience into evidence units, ranks them by supply-closure
+Splits each job, volunteer role and own project into evidence units, ranks them by supply-closure
 relevance to the JD, and emits one choice per unit. A span backs only one
 bullet, so bullets never restate each other.
 """
@@ -14,7 +14,7 @@ from langchain_core.runnables import RunnableConfig
 
 from jd_agent.graphs.resume_generate.constants import CHOICES_HIGHLIGHT_BUDGET
 from jd_agent.graphs.resume_generate.nodes.allocate.work_instances import (
-    experience_instances,
+    bullet_instances,
 )
 from jd_agent.graphs.resume_generate.nodes.skill_evidence_select_temp.communities import (
     EvidenceUnit,
@@ -100,7 +100,7 @@ def skill_evidence_select_temp(
     choices_by_instance: dict[str, list[dict[str, Any]]] = {}
     trace_by_experience: dict[str, Any] = {}
 
-    for inst in experience_instances(dossier):
+    for inst in bullet_instances(dossier):
         exp_id = inst.instance_id
         units = build_evidence_units(occurrences, exp_id, ranked_jd, relevance)
 
@@ -183,6 +183,7 @@ def _index_occurrences(
     if not isinstance(raw_instances, list):
         return []
 
+    parents = {inst["instance_id"]: inst["parent_instance_id"] for inst in raw_instances}
     occurrences: list[_Occurrence] = []
     for inst in raw_instances:
         if not isinstance(inst, dict):
@@ -191,8 +192,10 @@ def _index_occurrences(
         if not instance_id:
             continue
         node_label = str(inst.get("node_label") or "")
-        parent = inst.get("parent_instance_id")
-        parent_id = str(parent).strip() if parent else None
+        # Achievements of a project belong to the entry that owns the project.
+        parent_id = parents[instance_id]
+        while parents.get(parent_id):
+            parent_id = parents[parent_id]
 
         skills = inst.get("skills") or []
         if not isinstance(skills, list):

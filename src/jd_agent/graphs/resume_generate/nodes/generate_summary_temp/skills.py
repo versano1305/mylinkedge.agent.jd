@@ -1,8 +1,8 @@
-"""Evidence-backed ``skills[]`` for the choices path, concrete types first."""
+"""``skills[]`` for the choices path, concrete types first."""
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
 
 from jd_agent.graphs.resume_generate.constants import (
@@ -37,19 +37,18 @@ _GROUP_CAPS = {
 REQUIRED_IMPORTANCE = 1.0
 
 
-def _evidenced_skills(dossier: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Held skills with at least one evidence span, in dossier (recency) order."""
+def _held_skills(dossier: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """All held skills with their evidence spans, if any, in dossier (recency) order."""
 
     held: dict[str, dict[str, Any]] = {}
-    for instance in dossier["instances"]:
-        for skill in instance["skills"]:
+    for source in [*dossier["instances"], dossier]:
+        for skill in source["skills"]:
+            row = held.setdefault(
+                skill["id"],
+                {"name": skill["name"], "type": skill["skillType"], "texts": []},
+            )
             texts = [e["evidenceText"] for e in skill["evidence"] if e["evidenceText"]]
-            if texts:
-                row = held.setdefault(
-                    skill["id"],
-                    {"name": skill["name"], "type": skill["skillType"], "texts": []},
-                )
-                row["texts"].extend(texts)
+            row["texts"].extend(t for t in texts if t not in row["texts"])
     return held
 
 
@@ -76,22 +75,34 @@ def _verbatim_jd_skills(
     return out
 
 
+def evidenced_groups(
+    groups: list[dict[str, Any]], sources: dict[str, list[str]]
+) -> list[dict[str, Any]]:
+    """The groups with only the keywords that evidence backs, for prose claims."""
+
+    rows = [{**g, "keywords": [k for k in g["keywords"] if sources[k]]} for g in groups]
+    return [row for row in rows if row["keywords"]]
+
+
 def build_typed_skills(
     dossier: dict[str, Any],
     jd_targets: list[dict[str, Any]],
     jd_domains: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
-    """Return skill groups and each keyword's evidence spans.
+    """Return skill groups and each keyword's evidence spans, empty when it has none.
 
-    Every evidenced tool, concept and method is eligible. Broad capabilities are
+    Every held tool, concept and method is eligible, evidenced ones first. Broad capabilities are
     listed only when the JD names them, and domains only when it requires them.
     """
 
     jd_by_id = {row["skill_id"]: row for row in [*jd_targets, *jd_domains]}
-    held = _evidenced_skills(dossier)
+    # "JavaScript/TypeScript" names two skills, so holding one does not support it.
+    term_uses = Counter(row["surface_form"] for row in jd_by_id.values())
+    held = _held_skills(dossier)
     held |= _verbatim_jd_skills(held, jd_targets)
 
-    ranked: dict[str, list[tuple[tuple[bool, float, bool], str, list[str]]]] = defaultdict(list)
+    ranked: dict[str, list[tuple[tuple[bool, float, bool, bool], str, list[str]]]]
+    ranked = defaultdict(list)
     for sid, skill in held.items():
         group = _GROUP_BY_TYPE.get(skill["type"])
         jd = jd_by_id.get(sid)
@@ -101,9 +112,11 @@ def build_typed_skills(
         if group == DOMAINS_GROUP and weight < REQUIRED_IMPORTANCE:
             continue
         is_tool = group == TOOLS_GROUP
-        keyword = jd["surface_form"] if jd and is_tool else display_name(skill["name"])
+        use_jd_term = jd and is_tool and term_uses[jd["surface_form"]] == 1
+        keyword = jd["surface_form"] if use_jd_term else display_name(skill["name"])
         generic = is_tool and jd is None and is_generic_tool(skill["name"], skill["texts"])
-        ranked[group].append(((jd is None, -weight, generic), keyword, skill["texts"]))
+        rank = (jd is None, -weight, not skill["texts"], generic)
+        ranked[group].append((rank, keyword, skill["texts"]))
 
     groups: list[dict[str, Any]] = []
     sources: dict[str, list[str]] = {}

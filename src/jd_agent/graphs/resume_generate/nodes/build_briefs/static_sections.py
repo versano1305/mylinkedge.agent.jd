@@ -6,6 +6,7 @@ from typing import Any
 
 from jd_agent.graphs.resume_generate.models import SkillRef
 from jd_agent.graphs.resume_generate.nodes.allocate.work_instances import (
+    bullet_instances,
     experience_instances,
 )
 from jd_agent.graphs.resume_generate.resume_schemas import (
@@ -16,6 +17,7 @@ from jd_agent.graphs.resume_generate.resume_schemas import (
     JsonResumeLanguage,
     JsonResumeLocation,
     JsonResumeProfile,
+    JsonResumeProject,
     JsonResumePublication,
     JsonResumeVolunteer,
 )
@@ -194,7 +196,7 @@ def build_volunteer(dossier: dict[str, Any]) -> list[JsonResumeVolunteer]:
         items.append(
             JsonResumeVolunteer(
                 organization=org or None,
-                position=str(row.get("organizationType") or "") or None,
+                position=str(row.get("position_name") or "") or None,
                 summary=str(row.get("summary") or "") or None,
                 startDate=start,
                 endDate=end,
@@ -202,6 +204,19 @@ def build_volunteer(dossier: dict[str, Any]) -> list[JsonResumeVolunteer]:
             )
         )
     return items
+
+
+def build_projects(dossier: dict[str, Any]) -> list[JsonResumeProject]:
+    """Projects outside a job. A job's own projects become bullets of that job."""
+    return [
+        JsonResumeProject(
+            name=inst.name,
+            description=inst.summary or None,
+            instance_id=inst.instance_id,
+        )
+        for inst in bullet_instances(dossier)
+        if inst.node_label == "Project"
+    ]
 
 
 def person_skill_refs(dossier: dict[str, Any]) -> list[SkillRef]:

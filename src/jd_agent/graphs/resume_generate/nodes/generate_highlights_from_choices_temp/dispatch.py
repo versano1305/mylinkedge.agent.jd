@@ -7,7 +7,7 @@ from typing import Any
 from langgraph.types import Send
 
 from jd_agent.graphs.resume_generate.nodes.allocate.work_instances import (
-    experience_instances,
+    bullet_instances,
 )
 from jd_agent.graphs.resume_generate.nodes.generate_highlights_from_choices_temp.briefs import (
     build_choices_instance_briefs,
@@ -18,7 +18,7 @@ from jd_agent.graphs.resume_generate.nodes.generate_highlights_from_choices_temp
 
 
 def is_generatable_choices_brief(raw: dict[str, Any]) -> bool:
-    """True when this experience should invoke the choices highlight LLM."""
+    """True when this entry should invoke the choices highlight LLM."""
     brief = ChoicesInstanceBrief.model_validate(raw)
     return brief.budget > 0 and bool(brief.choices)
 
@@ -45,7 +45,7 @@ def build_choices_highlight_sends(state: dict[str, Any]) -> list[Send]:
         user_id=user_id,
     )
     sends: list[Send] = []
-    for inst in experience_instances(dossier):
+    for inst in bullet_instances(dossier):
         brief = instance_briefs.get(inst.instance_id)
         if brief is None:
             continue

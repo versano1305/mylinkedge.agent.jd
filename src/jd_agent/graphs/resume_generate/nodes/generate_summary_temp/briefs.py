@@ -14,6 +14,7 @@ from jd_agent.graphs.resume_generate.nodes.build_briefs.static_sections import (
     build_certificates,
     build_education,
     build_languages,
+    build_projects,
     build_publications,
     build_volunteer,
 )
@@ -75,6 +76,9 @@ def build_temp_briefs_and_allocation(
         ],
         "volunteer": [
             v.model_dump(exclude_none=True) for v in build_volunteer(dossier)
+        ],
+        "projects": [
+            p.model_dump(exclude_none=True) for p in build_projects(dossier)
         ],
         "skills": skills,
     }

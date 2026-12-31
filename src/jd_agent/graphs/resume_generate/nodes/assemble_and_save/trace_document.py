@@ -103,6 +103,7 @@ def _line_provenance(
 def build_trace_lines(
     allocation: Allocation,
     instance_briefs: dict[str, Any],
+    static: dict[str, Any],
     generated: dict[str, Any],
     atoms: list[dict[str, Any]],
     summary: SummaryResult,
@@ -112,17 +113,20 @@ def build_trace_lines(
     lines: dict[str, TraceLineProvenance] = {}
 
     work = build_work_entries(allocation, instance_briefs, generated)
-    for work_index, row in enumerate(work):
-        instance_id = row.instance_id or ""
-        payload_raw = generated.get(instance_id) or {}
-        payload = GeneratedInstance.model_validate(payload_raw)
-        for hi, highlight in enumerate(payload.highlights):
-            key = f"work[{work_index}].highlights[{hi}]"
-            lines[key] = _line_provenance(
-                highlight.model_dump(),
-                atoms_by_id,
-                repair_round,
-            )
+    sections = {
+        "work": [row.instance_id for row in work],
+        "volunteer": [row["instance_id"] for row in static.get("volunteer") or []],
+        "projects": [row["instance_id"] for row in static.get("projects") or []],
+    }
+    for section, instance_ids in sections.items():
+        for index, instance_id in enumerate(instance_ids):
+            payload = GeneratedInstance.model_validate(generated.get(instance_id) or {})
+            for hi, highlight in enumerate(payload.highlights):
+                lines[f"{section}[{index}].highlights[{hi}]"] = _line_provenance(
+                    highlight.model_dump(),
+                    atoms_by_id,
+                    repair_round,
+                )
 
     if summary.text.strip():
         lines["basics.summary"] = TraceLineProvenance(
@@ -222,6 +226,7 @@ def build_trace_document(state: ResumeGenerateState) -> ResumeTrace:
         lines=build_trace_lines(
             allocation,
             instances,
+            briefs.get("static") or {},
             generated,
             atoms,
             summary,

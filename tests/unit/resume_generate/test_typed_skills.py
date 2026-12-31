@@ -1,4 +1,7 @@
-from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.skills import build_typed_skills
+from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.skills import (
+    build_typed_skills,
+    evidenced_groups,
+)
 from jd_agent.graphs.resume_generate.skill_priority import display_name, is_generic_tool
 
 
@@ -29,13 +32,19 @@ DOSSIER = {
                 skill("RabbitMQ", "Tool"),
             ]
         }
-    ]
+    ],
+    "skills": [
+        skill("Kafka", "Tool"),
+        skill("Escalation", "Capability"),
+        skill("Mentoring", "Capability"),
+    ],
 }
 
 
 def groups(domains: list[dict]) -> dict[str, list[str]]:
     targets = [
         jd("Leadership", "Capability"),
+        jd("Escalation", "Capability"),
         jd("Java (Programming Language)", "Tool", surface="Java"),
         jd("Amazon Web Services", "Tool", surface="AWS"),
         jd("Python", "Tool"),
@@ -44,16 +53,34 @@ def groups(domains: list[dict]) -> dict[str, list[str]]:
     return {row["name"]: row["keywords"] for row in rows}
 
 
-def test_tools_lead_and_broad_or_unevidenced_skills_are_left_out() -> None:
+def test_tools_lead_and_broad_skills_the_job_does_not_name_are_left_out() -> None:
     result = groups([])
     assert list(result) == ["Tools & Technologies", "Core Competencies"]
-    assert result["Tools & Technologies"] == ["Java", "AWS", "Redis"]
-    assert result["Core Competencies"] == ["Leadership"]
+    assert result["Tools & Technologies"] == ["Java", "AWS", "Redis", "RabbitMQ", "Kafka"]
+    assert result["Core Competencies"] == ["Leadership", "Escalation"]
 
 
 def test_domain_is_listed_only_when_required() -> None:
     assert "Domain Knowledge" not in groups([jd("Fintech", "Domain", 0.3)])
     assert groups([jd("Fintech", "Domain", 1.0)])["Domain Knowledge"] == ["Fintech"]
+
+
+def test_summary_gets_only_evidenced_skills() -> None:
+    rows, sources = build_typed_skills(DOSSIER, [], [])
+    assert sources["Kafka"] == []
+    assert evidenced_groups(rows, sources) == [
+        {"name": "Tools & Technologies", "keywords": ["Redis", "Java"]}
+    ]
+
+
+def test_job_term_covering_two_skills_is_not_claimed_for_one() -> None:
+    targets = [
+        jd("Redis", "Tool", surface="Redis/Memcached"),
+        jd("Memcached", "Tool", surface="Redis/Memcached"),
+    ]
+    rows, _ = build_typed_skills(DOSSIER, targets, [])
+    assert rows[0]["keywords"][0] == "Redis"
+    assert not any("Memcached" in keyword for keyword in rows[0]["keywords"])
 
 
 def test_names() -> None:

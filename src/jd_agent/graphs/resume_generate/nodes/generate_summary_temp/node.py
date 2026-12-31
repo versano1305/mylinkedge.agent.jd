@@ -17,6 +17,9 @@ from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.context import 
     build_temp_summary_context,
     has_temp_summary_content,
 )
+from jd_agent.graphs.resume_generate.nodes.generate_summary_temp.skills import (
+    evidenced_groups,
+)
 from jd_agent.graphs.resume_generate.state import ResumeGenerateState
 
 
@@ -43,7 +46,6 @@ def generate_summary_temp(
         list(state.get("jd_domains") or []),
     )
     static = briefs.get("static") if isinstance(briefs.get("static"), dict) else {}
-    static_skills = list(static.get("skills") or [])
     basics = static.get("basics") if isinstance(static.get("basics"), dict) else {}
     basics_label = str(basics.get("label") or "")
 
@@ -51,7 +53,7 @@ def generate_summary_temp(
         generated=generated,
         basics_label=basics_label,
         jd_context=jd_context,
-        static_skills=static_skills,
+        static_skills=evidenced_groups(static["skills"], briefs["skills_sources"]),
     )
 
     if has_temp_summary_content(context):

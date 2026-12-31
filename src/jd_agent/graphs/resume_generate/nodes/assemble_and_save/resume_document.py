@@ -19,6 +19,7 @@ from jd_agent.graphs.resume_generate.resume_schemas import (
     JsonResumeEducation,
     JsonResumeLanguage,
     JsonResumeMeta,
+    JsonResumeProject,
     JsonResumePublication,
     JsonResumeSkill,
     JsonResumeVolunteer,
@@ -38,6 +39,7 @@ def _parse_models(
     list[JsonResumeAward],
     list[JsonResumePublication],
     list[JsonResumeVolunteer],
+    list[JsonResumeProject],
     list[JsonResumeSkill],
 ]:
     basics_raw = static.get("basics") if isinstance(static.get("basics"), dict) else {}
@@ -61,6 +63,7 @@ def _parse_models(
         _list("awards", JsonResumeAward),
         _list("publications", JsonResumePublication),
         _list("volunteer", JsonResumeVolunteer),
+        _list("projects", JsonResumeProject),
         _list("skills", JsonResumeSkill),
     )
 
@@ -95,6 +98,20 @@ def build_work_entries(
             )
         )
     return work
+
+
+def _with_highlights(
+    items: list[Any], generated: dict[str, Any], text_field: str
+) -> list[Any]:
+    """Add generated bullets. They replace the source text, which says the same."""
+
+    out: list[Any] = []
+    for item in items:
+        payload = GeneratedInstance.model_validate(generated.get(item.instance_id) or {})
+        highlights = [h.text for h in payload.highlights if h.text.strip()]
+        update = {"highlights": highlights, text_field: None} if highlights else {}
+        out.append(item.model_copy(update=update))
+    return out
 
 
 def _prune_empty_sections(payload: dict[str, Any]) -> dict[str, Any]:
@@ -147,6 +164,7 @@ def build_resume_document(state: ResumeGenerateState) -> dict[str, Any]:
         awards,
         publications,
         volunteer,
+        projects,
         skills,
     ) = _parse_models(static)
 
@@ -168,7 +186,8 @@ def build_resume_document(state: ResumeGenerateState) -> dict[str, Any]:
         languages=languages,
         awards=awards,
         publications=publications,
-        volunteer=volunteer,
+        volunteer=_with_highlights(volunteer, generated, "summary"),
+        projects=_with_highlights(projects, generated, "description"),
         skills=skills,
         meta=JsonResumeMeta(version="v1.0.0", lastModified=last_modified),
     )

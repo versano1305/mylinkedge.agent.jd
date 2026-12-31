@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from jd_agent.graphs.resume_generate.models import Instance
+from jd_agent.graphs.resume_generate.models import BriefTense, Instance
 from jd_agent.shared.experience_intervals import parse_ym as _parse_ym
 
 
@@ -38,7 +38,29 @@ def is_selectable_atom(atom: dict[str, Any]) -> bool:
 
 
 def experience_instances(dossier: dict[str, Any]) -> list[Instance]:
-    """ExperienceEvent rows from the dossier, reverse-chronological.
+    """Jobs from the dossier, reverse-chronological."""
+
+    return _top_level_instances(dossier, "ExperienceEvent")
+
+
+def bullet_instances(dossier: dict[str, Any]) -> list[Instance]:
+    """Every entry that gets its own bullets: jobs, volunteer roles, own projects."""
+
+    return [
+        inst
+        for label in ("ExperienceEvent", "VolunteerExperience", "Project")
+        for inst in _top_level_instances(dossier, label)
+    ]
+
+
+def instance_tense(inst: Instance) -> BriefTense:
+    """No end date means current, except for projects, which carry no dates."""
+
+    return "present" if inst.end is None and inst.node_label != "Project" else "past"
+
+
+def _top_level_instances(dossier: dict[str, Any], label: str) -> list[Instance]:
+    """``label`` rows without a parent, reverse-chronological.
 
     Dedupes by ``instance_id`` so a duplicated dossier row (e.g. Cypher
     cartesian product on position/company) cannot inflate allocation order
@@ -53,7 +75,7 @@ def experience_instances(dossier: dict[str, Any]) -> list[Instance]:
         inst = Instance.model_validate(raw)
         if inst.parent_instance_id is not None:
             continue
-        if inst.node_label and inst.node_label != "ExperienceEvent":
+        if inst.node_label != label:
             continue
         if inst.instance_id in seen:
             continue
