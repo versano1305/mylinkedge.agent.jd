@@ -87,6 +87,7 @@ def build_graph_registry() -> GraphRegistry:
                 complete_when=lambda phase: phase == "done",
             ),
             state_keys=("extraction_status", "jd_id", "company_id"),
+            continue_on_disconnect=True,
         ),
     )
     registry.register(
@@ -99,6 +100,7 @@ def build_graph_registry() -> GraphRegistry:
                 complete_when=lambda phase: phase == "done",
             ),
             state_keys=("gap_status", "session_id", "job_description_id"),
+            continue_on_disconnect=True,
         ),
     )
     registry.register(
@@ -111,6 +113,7 @@ def build_graph_registry() -> GraphRegistry:
                 complete_when=lambda phase: phase == "done",
             ),
             state_keys=("generate_status", "session_id"),
+            continue_on_disconnect=True,
         ),
     )
     return registry

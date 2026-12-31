@@ -76,7 +76,8 @@ Set `JD_LIFECYCLE_EVENTS_ENABLED=0` to disable publishing.
 When a `jd_extract` run fails, the host publishes one `JD_EXTRACTION_ERROR` with a short
 `reason`, and the backend marks the job description `failed`:
 
-- **HTTP and gRPC:** on each failed run. A cancelled run (client disconnect) is not reported.
+- **HTTP and gRPC:** on each failed run. A cancelled run (host shutdown, or a gRPC client
+  disconnect) is not reported.
 - **SQS:** only on the last delivery, because earlier ones are retried and may succeed. Set
   `SQS_MAX_RECEIVE_COUNT` (default 5) to the queue's `maxReceiveCount`.
 
@@ -116,6 +117,7 @@ make http-server
 
 Response: `{ "thread_id", "graph_id", "sub" }`. Mint a session JWT in the gateway, then
 `POST /threads/{thread_id}/stream` with `Authorization: Bearer …` for SSE `TurnEvent` frames.
+A run finishes even if the browser closes the stream.
 
 ### gRPC
 

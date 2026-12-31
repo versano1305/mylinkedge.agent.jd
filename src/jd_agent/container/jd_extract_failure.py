@@ -42,7 +42,7 @@ class JdExtractFailurePublisher(BaseCallbackHandler):
 
     def on_chain_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         run = self._runs.pop(run_id, {})
-        # A cancelled run (client disconnect, shutdown) is not a failure: it can resume.
+        # A cancelled run (host shutdown) is not a failure: it can resume.
         if "jd_id" in run and isinstance(error, Exception):
             publish_jd_extraction_error(
                 job_description_id=run["jd_id"], error=error, run_id=run["thread_id"]
